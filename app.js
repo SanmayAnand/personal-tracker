@@ -138,7 +138,8 @@ function detail() {
 const linksHtml = (o, kind) => `<h3>Links</h3>${(o.links || []).map(l => `<div class="sub"><a href="${esc(l.url)}" target="_blank" rel="noopener" style="flex:1;color:var(--pri);overflow:hidden;text-overflow:ellipsis">${esc(l.title || l.url)}</a><button class="lnk red" data-act="dellink" data-k="${kind}" data-id="${o.id}" data-l="${l.id}">Remove</button></div>`).join('')}
   <form class="add" data-form="link" data-k="${kind}" data-id="${o.id}" style="margin-top:6px"><input name="title" placeholder="Label" style="width:100px"><input name="url" placeholder="Paste a link" required autocomplete="off" style="flex:1"></form>`;
 function boardView() {
-  const ids = ui.bf ? pdesc(ui.bf) : null, list = S.items.filter(i => !ids || ids.includes(i.pid)), rank = i => i.priority === 'high' ? 0 : 1;
+  const t = today(), ids = ui.bf ? pdesc(ui.bf) : null, rank = i => i.priority === 'high' ? 0 : 1;
+  const list = S.items.filter(i => (!ids || ids.includes(i.pid)) && (i.status === 'done' ? i.doneOn === t : i.status === 'doing' || (i.due && i.due <= t)));
   return `<h2>Board</h2><div class="add"><select data-bf="1" aria-label="Project filter"><option value="">All projects</option>${popts(ui.bf)}</select></div><div class="board">${[['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done']].map(([s, l]) => {
     const c = list.filter(i => i.status === s).sort((a, b) => rank(a) - rank(b));
     return `<div class="col" data-col="${s}"><h3>${l} (${c.length})</h3>${c.map(i => row(i, 0)).join('') || '<p class="empty">Drag cards here</p>'}</div>`;
@@ -151,10 +152,10 @@ function stepDue(k, b) {
   return iso(new Date(Date.UTC(y, m, Math.min(+b.slice(8), last))));
 }
 function complete(i) {
-  const t = today(); if (!i.rep) { i.status = 'done'; return; }
+  const t = today(); if (!i.rep) { i.status = 'done'; i.doneOn = t; return; }
   (i.hist = i.hist || []).push(t);
   let n = stepDue(i.rep, i.due || t), g = 0; while (n <= t && g++ < 400) n = stepDue(i.rep, n);
-  if (i.until && n > i.until) { i.status = 'done'; return; }
+  if (i.until && n > i.until) { i.status = 'done'; i.doneOn = t; return; }
   if (i.start && i.due) i.start = addDays(i.start, days(i.due, n));
   i.due = n; i.status = 'todo'; kids(i.id).forEach(k => k.status = 'todo');
 }
@@ -215,7 +216,7 @@ document.addEventListener('click', e => {
   if (a === 'nav') { ui.v = el.dataset.v; ui.pid = el.dataset.v === 'project' ? el.dataset.p : null; ui.sel = null; }
   else if (a === 'sel') ui.sel = el.dataset.i;
   else if (a === 'close') ui.sel = null;
-  else if (a === 'done') { if (i.status === 'done') i.status = 'todo'; else complete(i); save(); }
+  else if (a === 'done') { if (i.status === 'done') { i.status = 'todo'; i.doneOn = ''; } else complete(i); save(); }
   else if (a === 'play') { const same = S.timer && S.timer.iid === i.id; stopTimer(); if (!same) S.timer = { iid: i.id, t0: Date.now() }; if (!same && i.status === 'todo') i.status = 'doing'; save(); }
   else if (a === 'deli') { if (!confirm('Delete "' + i.title + '" and its sub-items?')) return; const ids = [i.id, ...kids(i.id).map(k => k.id)]; S.items = S.items.filter(x => !ids.includes(x.id)); if (S.timer && ids.includes(S.timer.iid)) S.timer = null; ui.sel = null; save(); }
   else if (a === 'delp') { const p = proj(el.dataset.p); if (!confirm('Delete project "' + p.name + '" and all its items?')) return; const ids = pdesc(p.id); S.items = S.items.filter(x => !ids.includes(x.pid)); S.projects = S.projects.filter(x => !ids.includes(x.id)); ui = { v: 'today', pid: null, sel: null }; save(); }
