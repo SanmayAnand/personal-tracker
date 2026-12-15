@@ -56,6 +56,21 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  // Shows a book PDF you saved in the app in the browser, so links can jump to a page (…#page=45).
+  // Only PDFs whose link is in data.json, and only for pages of this app.
+  if (url === '/pdf' && req.method === 'GET') {
+    const sfs = req.headers['sec-fetch-site']; if (sfs && !['same-origin', 'none'].includes(sfs)) { res.writeHead(403); return res.end(); }
+    const u = new URL(req.url, URL_).searchParams.get('u') || ''; let p;
+    try { const fu = new URL(u); if (fu.protocol !== 'file:') throw 0; p = fileURLToPath(fu); } catch (e) { res.writeHead(400); return res.end('That is not a local file link.'); }
+    if (!/\.pdf$/i.test(p)) { res.writeHead(403); return res.end('Only PDF files are shown.'); }
+    let known = false; try { known = fs.readFileSync(DATA, 'utf8').includes(JSON.stringify(u).slice(1, -1)); } catch (e) {}
+    if (!known) { res.writeHead(403); return res.end('Add this book to the app first.'); }
+    fs.stat(p, (e, st) => {
+      if (e) { res.writeHead(404); return res.end('File not found: ' + p); }
+      res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': st.size, 'Cache-Control': 'no-cache' }); fs.createReadStream(p).pipe(res);
+    });
+    return;
+  }
   const f = url === '/' ? 'index.html' : url.slice(1);
   if (!['index.html', 'app.js', 'style.css'].includes(f)) { res.writeHead(404); return res.end(); }
   fs.readFile(path.join(DIR, f), (e, t) => { if (e) { res.writeHead(500); return res.end(); } res.writeHead(200, { 'Content-Type': types[path.extname(f)], 'Cache-Control': 'no-cache' }); res.end(t); });

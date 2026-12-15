@@ -372,7 +372,7 @@ input.xs.on{border-color:var(--acc)}
 .hero .actions{justify-content:flex-start}
 .lenbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
 .lenbtns .btn{min-width:96px}
-.lenbtns .btn:hover{border-color:var(--acc);color:var(--acc2)}
+.lenbtns .btn:not(.acc):hover{border-color:var(--acc);color:var(--acc2)}
 .cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px}
 .cc2{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
 .cc2:hover{border-color:var(--line2)}
@@ -450,3 +450,92 @@ input.xs.on{border-color:var(--acc)}
 @media (max-width:1100px){.sgrid{grid-template-columns:1fr}.ssteps{border-right:0;max-height:200px}}
 a.btn{text-decoration:none}
 .fbar .crumb{display:flex;align-items:center;gap:6px}
+
+/* =================== v4: pick tasks, until a time, video parts =================== */
+.modal.sit{width:min(1120px,100%)}
+.sitcols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:22px;align-items:start}
+.sitplan h3:first-child{margin-top:0}
+.sitpick .chips{margin-top:0}
+.pk{max-height:430px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:10px;background:rgba(255,255,255,.012)}
+.pkh{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;border-radius:9px;padding:8px 8px;color:var(--tx);text-align:left}
+.pkh:hover{background:var(--card2)}.pkh b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pkr{display:flex;align-items:center;gap:2px;padding-left:14px}
+.pkr.ind{padding-left:40px}
+.pksp{width:28px;flex:none}
+.pkl{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:8px;cursor:pointer;font-size:13px;color:var(--tx2)}
+.pkl:hover{background:var(--card2)}
+.pkl.on{color:var(--tx)}.pkl.on .kic{--c:var(--acc)}
+.pkl input{accent-color:var(--acc);margin:0;flex:none}
+.pkl .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pkl .kic{width:22px;height:22px}
+.nw{white-space:nowrap}
+.lbl2.or{margin-left:10px}
+input.tin{width:auto;padding:4px 8px;font-size:13px;border-radius:8px}
+input.tin.on{border-color:var(--acc);color:var(--acc2)}
+.untilf{display:inline-flex;align-items:center;gap:8px;margin-left:8px;color:var(--tx2);font-weight:600}
+.untilf input{width:auto;padding:10px 12px;font-size:15px;border-radius:12px}
+.addto{margin:4px 0 10px 40px;padding:10px;background:var(--card);border:1px solid rgba(139,140,255,.35);border-radius:12px}
+.addto textarea{width:100%;resize:vertical;min-height:70px;border:0;background:transparent;padding:4px 6px;font-size:13.5px;line-height:1.5}
+.addto textarea:focus{outline:none}
+.addact{display:flex;gap:6px;align-items:center;margin-top:6px}
+.btn.xs.on{border-color:var(--acc);color:var(--acc2)}
+.sub3{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:16px 0 6px;font-weight:700}
+@media (max-width:900px){.sitcols{grid-template-columns:1fr}}
+.rng{flex:none;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--acc2);background:rgba(139,140,255,.12);border-radius:6px;padding:2px 6px}
+.nextp{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.nextp input{width:90px;padding:5px 8px;font-size:13px;text-align:center}
+.nextp .mute{flex:1}
+
+/* =================== v5: session targets, chapters, pause, timer =================== */
+.seg2{display:inline-flex;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:2px;gap:2px}
+.seg2 button{background:none;border:0;color:var(--tx2);font:inherit;font-size:12.5px;font-weight:600;padding:5px 11px;border-radius:8px}
+.seg2 button:hover{color:var(--tx)}.seg2 button.on{background:var(--acc);color:#0b0b0d}
+.mfoot{display:flex;align-items:center;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.btn[disabled]{opacity:.45;pointer-events:none}
+.resr{display:block;padding:12px 14px}
+.rh{display:flex;align-items:center;gap:10px}
+.rh .tt{flex:1;min-width:0}.rh .t{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rmins{font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.racts{display:flex;gap:2px;opacity:.35;transition:opacity .15s}.resr:hover .racts{opacity:1}
+.rctl{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0 0 36px;font-size:13px;color:var(--tx2)}
+.rctl select{max-width:210px}
+.resr .linkbtn{margin:8px 0 0 36px;display:inline-flex;align-items:center;gap:4px}
+.rsub2{display:flex;flex-direction:column;gap:2px;margin:6px 0 0 36px;font-size:12px;color:var(--mute)}
+.tlbox{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.tlbox summary{cursor:pointer;font-size:13px;list-style:none}.tlbox summary::-webkit-details-marker{display:none}
+.tlbox[open] summary{margin-bottom:8px}
+.hero h2{margin-top:0}
+.herolim{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.herolim .untilf{margin-left:6px;gap:6px}.herolim .untilf input{padding:5px 8px;font-size:13px;border-radius:8px}
+.freesel{display:flex;align-items:center;gap:8px}.freesel select{max-width:360px}
+#focus.paused .ring{opacity:.45}#focus.paused .rtxt .big{animation:blink 1.6s ease-in-out infinite}
+@keyframes blink{50%{opacity:.35}}
+.chlist{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;max-width:720px}
+.chlist a{display:inline-flex;gap:6px;align-items:center;font-size:12px;color:var(--tx2);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:3px 10px;text-decoration:none}
+.chlist a span{color:var(--mute);font-variant-numeric:tabular-nums}.chlist a:hover{color:var(--tx);border-color:var(--line2)}
+.chq{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;margin-top:6px}
+.chh{margin-top:12px}
+.chl{max-height:260px;overflow:auto;margin:4px -6px 8px}
+.chr{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:7px;font-size:12.5px;cursor:pointer}
+.chr:hover{background:var(--card2)}.chr input{accent-color:var(--acc);margin:0}
+.chr.done .grow{color:var(--mute);text-decoration:line-through}
+.chr .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nextp input{width:76px}
+.lbtns{display:flex;gap:14px}
+
+/* =================== cleaner layout =================== */
+/* row actions show on hover, so lists read as a clean list */
+.row .btn.xs:not(.on),.row .ib.play:not(.on){opacity:0;transition:opacity .12s}
+.row:hover .btn.xs,.row:hover .ib.play,.row:focus-within .btn.xs,.row:focus-within .ib.play{opacity:1}
+.row .lki{opacity:.45}.row:hover .lki{opacity:1}
+.row .tt .tk{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tsetd{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.tsetd summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--tx2);list-style:none}
+.tsetd summary::-webkit-details-marker{display:none}
+.tsetd summary::before{content:'▸ ';color:var(--mute)}.tsetd[open] summary::before{content:'▾ '}
+.tsetd .tset{margin-top:12px}
+#det details.more summary{font-size:13px}
+.card.mini .f3{gap:8px}.card.mini .f{font-size:12px}.card.mini .f input{padding:7px 9px}
+.rctl select{flex:1;min-width:0;max-width:none}
+.nextp .mute{flex:none}
+.sec{margin-top:30px}

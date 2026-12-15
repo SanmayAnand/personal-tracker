@@ -27,6 +27,8 @@ const hrs = m => { m = Math.round(m || 0); if (m < 60) return m + 'm'; const h =
 const tclock = s => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
 const parseClock = t => { const p = String(t || '').trim().split(':').map(Number); if (!p.length || p.some(isNaN)) return null; return p.reduce((a, x) => a * 60 + x, 0); };
 const hhmm = ts => new Date(ts).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+const minsUntil = hm => { const [h, m] = String(hm).split(':').map(Number), n = new Date(), t = new Date(n); t.setHours(h || 0, m || 0, 0, 0); if (t <= n) t.setDate(t.getDate() + 1); return Math.round((t - n) / 6e4); };
+const untilGuess = () => { const d = new Date(Date.now() + 2 * 36e5); d.setMinutes(Math.ceil(d.getMinutes() / 30) * 30, 0, 0); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const relDay = s => { const n = days(today(), s); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : n < 0 ? `${-n} days ago` : n < 7 ? short(s) : fmt(s); };
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const COLORS = ['#8B8CFF', '#4CC2F0', '#3ECF8E', '#F5B84D', '#F16A7F', '#2DD4BF', '#C084FC', '#FB923C'];
@@ -59,7 +61,7 @@ const ICONS = {
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   spark: '<path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
-  down: '<path d="M6 9l6 6 6-6"/>', right: '<path d="M9 6l6 6-6 6"/>',
+  down: '<path d="M6 9l6 6 6-6"/>', right: '<path d="M9 6l6 6-6 6"/>', up: '<path d="M18 15l-6-6-6 6"/>', pause: '<rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   coffee: '<path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path d="M6 2v2M10 2v2M14 2v2"/>',
   chair: '<path d="M19 9V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v3"/><path d="M3 16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z"/><path d="M5 18v2M19 18v2"/>',
@@ -109,8 +111,8 @@ const ytUrl = (vid, t, list) => 'https://www.youtube.com/watch?v=' + vid + (list
 const isFileLike = s => /^file:/i.test(s) || /^[a-z]:[\\/]/i.test(s) || /\.pdf(\?|$)/i.test(s);
 
 /* ---------------- data ---------------- */
-const defSettings = () => ({ cap: [240, 240, 240, 240, 240, 300, 300], over: {}, focus: 50, speed: 1, vmult: 1.25, brk: '50/10', sit: 120, lastPid: '' });
-const mk = (pid, parent, title, o = {}) => ({ id: uid(), pid, parent, title, notes: '', status: 'todo', start: '', due: '', est: 0, created: today(), links: [], priority: '', time: '', rep: '', until: '', hist: [], later: false, wake: '', plan: '', after: '', vid: '', secs: 0, pos: 0, pages: 0, p0: 1, at: 0, ...o });
+const defSettings = () => ({ cap: [240, 240, 240, 240, 240, 300, 300], over: {}, focus: 50, speed: 1, vmult: 1.25, brk: '50/10', sit: 120, lastPid: '', split: 'order' });
+const mk = (pid, parent, title, o = {}) => ({ id: uid(), pid, parent, title, notes: '', status: 'todo', start: '', due: '', est: 0, created: today(), links: [], priority: '', time: '', rep: '', until: '', hist: [], later: false, wake: '', plan: '', after: '', vid: '', vt: '', secs: 0, pos: 0, v0: 0, v1: 0, pages: 0, p0: 1, at: 0, ...o });
 const mkP = (name, o = {}) => ({ id: uid(), name, color: COLORS[S.projects.length % COLORS.length], start: today(), end: '', notes: '', parent: null, links: [], kind: 'other', weight: 2, unit: 45, chunk: 90, mpp: 2.5, paused: false, ...o });
 function seed() {
   const t = today(), P = (name, kind, color, w) => ({ id: uid(), name, kind, color, start: t, end: addDays(t, w * 7), notes: '', parent: null, links: [], weight: 2, unit: 45, chunk: 90, mpp: 2.5, paused: false });
@@ -167,6 +169,8 @@ const spentOwn = id => sum(S.logs.filter(l => l.iid === id), l => l.mins);
 const spent = i => { const ids = [i.id, ...kids(i.id).map(k => k.id)]; return sum(S.logs.filter(l => ids.includes(l.iid)), l => l.mins); };
 const kidsP = id => S.projects.filter(p => p.parent === id);
 const pdesc = id => [id, ...kidsP(id).flatMap(c => pdesc(c.id))];
+const isLaterTrack = p => /^\s*later\s*$/i.test(p.name || '');
+const hiddenTrack = p => !!S.settings.hideLater && (isLaterTrack(p) || (!!p.parent && !!proj(p.parent) && hiddenTrack(proj(p.parent))));
 const ppath = p => p.parent && proj(p.parent) ? ppath(proj(p.parent)) + ' / ' + p.name : p.name;
 const ordered = (par = null, d = 0) => S.projects.filter(p => (p.parent || null) === par).flatMap(p => [{ p, d }, ...ordered(p.id, d + 1)]);
 const popts = sel => ordered().map(({ p, d }) => `<option value="${p.id}" ${sel === p.id ? 'selected' : ''}>${'– '.repeat(d)}${esc(p.name)}</option>`).join('');
@@ -187,22 +191,47 @@ const vMins = secs => secs / 60 / spd() * vm();
 const mppOf = (i, P) => ((P ? P[i.pid] : proj(i.pid)) || {}).mpp || 2.5;
 const kindOf = i => i.vid ? 'video' : i.pages ? 'book' : 'task';
 const KIC = { video: 'video', book: 'book', task: 'task', break: 'coffee', topic: 'list' };
+/* video parts: v0..v1 is the slice of the video this unit covers (v1 = 0 means to the end) */
+const vEnd = i => i.v1 && (!i.secs || i.v1 < i.secs) ? i.v1 : i.secs || 0;
+const vAt = i => Math.max(i.pos || 0, i.v0 || 0);
+const isClip = i => !!i.vid && ((i.v0 || 0) > 0 || vEnd(i) < (i.secs || 0));
+const vStarted = i => !!i.vid && (i.pos || 0) > (i.v0 || 0);
+const vsub = i => i.vid && i.vt && !i.title.startsWith(i.vt) ? i.vt : '';
+const CLIP_RE = /\s*\((?:\d{1,2}:)?\d{1,2}:\d{2} → (?:(?:\d{1,2}:)?\d{1,2}:\d{2}|end)\)$/;
+const clipSuffix = i => isClip(i) ? ` (${tclock(i.v0 || 0)} → ${vEnd(i) >= i.secs ? 'end' : tclock(vEnd(i))})` : '';
+const retitleClip = i => { i.title = i.title.replace(CLIP_RE, '') + clipSuffix(i); };
+const parseT = t => { t = String(t || '').trim(); return /^\d+(\.\d+)?$/.test(t) ? Math.round(+t * 60) : parseClock(t); };
+function parseRange(s) {
+  s = String(s || ''); const ts = [...s.matchAll(/(?:\d{1,2}:)?\d{1,2}:\d{2}/g)];
+  if (!ts.length) return null;
+  if (ts.length > 1) return { a: parseClock(ts[0][0]), b: parseClock(ts[1][0]) };
+  return /(?:till|to|until|up ?to|-|–|→)\s*$/i.test(s.slice(0, ts[0].index)) ? { a: null, b: parseClock(ts[0][0]) } : { a: parseClock(ts[0][0]), b: null };
+}
+const cleanRange = s => String(s || '').replace(/\b(?:from|till|until|to|up ?to)\b\s*(?=(?:\d{1,2}:)?\d{1,2}:\d{2})/gi, ' ').replace(/(?:\d{1,2}:)?\d{1,2}:\d{2}/g, ' ').replace(/(^|\s)[-–→]+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+function setClip(i, k, val) {
+  const s = parseT(val); if (s == null) return false;
+  if (k === 'v0') i.v0 = Math.max(0, Math.min(s, vEnd(i) - 1));
+  else i.v1 = !s || s >= i.secs ? 0 : Math.max((i.v0 || 0) + 1, s);
+  if ((i.pos || 0) < i.v0) i.pos = i.v0;
+  if (i.pos > vEnd(i)) i.pos = vEnd(i);
+  if (i.status === 'done' && i.pos < vEnd(i)) { i.status = 'todo'; i.doneOn = ''; }
+  retitleClip(i); return true;
+}
 function needOf(i, P, spentBy) {
-  if (i.vid && i.secs) return Math.max(1, vMins(i.secs - (i.pos || 0)));
+  if (i.vid && i.secs) return Math.max(1, vMins(vEnd(i) - vAt(i)));
   if (i.pages) return Math.max(1, (i.pages - (i.at || 0)) * mppOf(i, P));
   const u = ((P ? P[i.pid] : proj(i.pid)) || {}).unit || 30;
   return i.est ? Math.max(10, i.est - (spentBy ? spentBy[i.id] || 0 : spentOwn(i.id))) : u;
 }
 const topicNeed = t => { const k = openKids(t.id); return k.length ? sum(k, x => needOf(x)) : needOf(t); };
-const progOf = i => { if (i.status === 'done') return 1; if (i.vid && i.secs) return (i.pos || 0) / i.secs; if (i.pages) return (i.at || 0) / i.pages; const k = kids(i.id); return k.length ? nDone(k) / k.length : 0; };
-const progText = i => i.vid && i.secs ? `${tclock(i.pos)} / ${tclock(i.secs)}` : i.pages ? `p ${i.p0 + (i.at || 0)}${i.at ? '' : ''} of ${i.p0 + i.pages - 1}` : kids(i.id).length ? `${nDone(kids(i.id))}/${kids(i.id).length}` : '';
+const progOf = i => { if (i.status === 'done') return 1; if (i.vid && i.secs) return (vAt(i) - (i.v0 || 0)) / Math.max(1, vEnd(i) - (i.v0 || 0)); if (i.pages) return (i.at || 0) / i.pages; const k = kids(i.id); return k.length ? nDone(k) / k.length : 0; };
+const progText = i => i.vid && i.secs ? `${tclock(vAt(i))} / ${tclock(vEnd(i))}` : i.pages ? `p ${i.p0 + (i.at || 0)} of ${i.p0 + i.pages - 1}` : kids(i.id).length ? `${nDone(kids(i.id))}/${kids(i.id).length}` : '';
 function advance(i, from, mins) {
-  if (i.vid && i.secs) return Math.min(i.secs, Math.round((from + mins * 60 * spd() / vm()) / 5) * 5);
+  if (i.vid && i.secs) return Math.min(vEnd(i), Math.round((from + mins * 60 * spd() / vm()) / 5) * 5);
   if (i.pages) return Math.min(i.pages, from + Math.max(1, Math.floor(mins / mppOf(i))));
   return null;
 }
-const posOf = i => i.vid ? i.pos || 0 : i.pages ? i.at || 0 : null;
-
+const posOf = i => i.vid ? vAt(i) : i.pages ? i.at || 0 : null;
 /* =====================================================================
    LONG-RANGE PLANNER (over days)
    1. Pinned ("do on") items, timed items and repeats land on their date.
@@ -317,49 +346,72 @@ const badge = st => ({
 
 /* =====================================================================
    SESSION PLANNER (one sitting)
-   Work time = sitting time minus breaks. Resources you chose share it
-   equally unless you set their minutes; a resource takes no more than it
-   needs. Each share becomes concrete targets: "watch 12:30 → 41:10",
-   "read pp 45 → 62". Long blocks are split around breaks.
+   You choose what to get through: which part of a video (by chapter or
+   timestamp), which pages, or how long on a task. With a time limit,
+   whatever you have not set fills the remaining time, in order. Without
+   one, each thing gets a sensible default you can change. Long blocks are
+   split around breaks.
    ===================================================================== */
 const brkCfg = () => { const [e, l] = String(S.settings.brk || '0/0').split('/').map(Number); return { every: e || 0, len: l || 0 }; };
 const unitsOf = i => { const k = openKids(i.id); return k.length ? k : i.status === 'done' ? [] : [i]; };
+// chapters that overlap this item's part of the video, clipped to it: [{title, s, e}]
+const chList = i => { const ch = Array.isArray(i.ch) ? i.ch : [], a = i.v0 || 0, e = vEnd(i); return ch.map((c, k) => ({ title: c.title, s: Math.max(c.t, a), e: Math.min(k + 1 < ch.length ? ch[k + 1].t : i.secs, e) })).filter(c => c.e > c.s); };
+const chName = (i, a, b) => { const l = chList({ ...i, v0: 0, v1: 0 }).filter(c => c.e > a && c.s < b); return !l.length ? '' : l.length === 1 ? l[0].title : l[0].title + ' → ' + l[l.length - 1].title; };
+function snapCh(i, from, to) { const b = chList(i).map(c => c.e).filter(t => t > from && t <= to); if (!b.length) return to; const best = b[b.length - 1]; return best >= from + 0.6 * (to - from) ? best : to; }
 function buildSession(len, res) {
   const { every, len: bl } = brkCfg();
-  const nb = every ? Math.max(0, Math.ceil(len / (every + bl)) - 1) : 0;
-  let W = Math.max(5, len - nb * bl);
-  const R = res.map(r => { const i = item(r.iid); return i ? { r, i, units: unitsOf(i), need: Math.round(sum(unitsOf(i), needOf)), a: 0 } : null; }).filter(Boolean);
-  R.forEach(x => { if (x.r.lock != null) { x.a = Math.min(x.need, Math.max(0, x.r.lock)); W -= x.a; } });
-  let free = R.filter(x => x.r.lock == null && x.need > 0), budget = Math.max(0, W);
-  while (free.length && budget > 0.5) {
-    const share = budget / free.length, next = [];
-    free.forEach(x => { const g = Math.min(share, x.need - x.a); x.a += g; budget -= g; if (x.need - x.a > 0.5) next.push(x); });
-    if (next.length === free.length) break; free = next;
+  let budget = len ? Math.max(5, len - (every ? Math.max(0, Math.ceil(len / (every + bl)) - 1) * bl : 0)) : Infinity;
+  const lim = Number.isFinite(budget), seen = new Set(), R = [];
+  for (const r of res) {
+    const i = item(r.iid); if (!i) continue;
+    const units = unitsOf(i).filter(u => !seen.has(u.id)); units.forEach(u => seen.add(u.id));
+    const isT = !(units.length === 1 && units[0] === i);
+    const x = { r, i, isT, units, need: Math.round(sum(units, u => needOf(u))), pieces: [], auto: r.a == null && r.b == null && r.mins == null, mins: 0 };
+    R.push(x); if (!units.length) continue;
+    if (!isT && i.vid && i.secs) {
+      const e = vEnd(i), from = r.a != null ? Math.max(i.v0 || 0, Math.min(r.a, e)) : vAt(i);
+      let to = r.b;
+      if (to == null) to = lim ? (budget < 3 ? from : snapCh(i, from, advance(i, from, budget))) : vMins(e - from) <= 90 ? e : snapCh(i, from, advance(i, from, 60));
+      to = Math.min(e, Math.max(from, to));
+      if (to > from) x.pieces.push({ i, kind: 'video', from, to, mins: Math.max(1, Math.round(vMins(to - from))) });
+    } else if (!isT && i.pages) {
+      const from = r.a != null ? Math.max(0, Math.min(r.a, i.pages)) : i.at || 0;
+      let to = r.b;
+      if (to == null) to = lim ? (budget < 3 ? from : advance(i, from, budget)) : advance(i, from, 30);
+      to = Math.min(i.pages, Math.max(from, to));
+      if (to > from) x.pieces.push({ i, kind: 'book', from, to, mins: Math.max(1, Math.round((to - from) * mppOf(i))) });
+    } else {
+      let left = Math.round(r.mins != null ? r.mins : lim ? Math.min(x.need, budget) : isT ? needOf(units[0]) : x.need);
+      for (const u of units) {
+        if (left < 3) break;
+        const k = kindOf(u), m = Math.min(Math.max(1, Math.round(needOf(u))), left);
+        if (k === 'task') x.pieces.push({ i: u, kind: k, mins: m });
+        else { const from = posOf(u), to = advance(u, from, m); if (to > from) x.pieces.push({ i: u, kind: k, from, to, mins: m }); }
+        left -= m;
+      }
+    }
+    x.mins = sum(x.pieces, p => p.mins); if (lim) budget = Math.max(0, budget - x.mins);
   }
-  const pieces = [];
-  R.forEach(x => {
-    let a = Math.round(x.a); x.a = a;
-    for (const u of x.units) { if (a < 3) break; const m = Math.min(Math.round(needOf(u)), a); if (m <= 0) continue; pieces.push({ i: u, mins: m, res: x.r.iid }); a -= m; }
-  });
   const steps = []; let since = 0;
   const brk = () => { if (steps.length && steps[steps.length - 1].kind !== 'break') steps.push({ kind: 'break', mins: bl, st: 'todo' }); since = 0; };
-  const cursor = {};
-  pieces.forEach(p => {
-    let rem = p.mins; const k = kindOf(p.i);
+  R.forEach(x => x.pieces.forEach(p => {
+    let rem = p.mins, from = p.from;
     while (rem > 0) {
       let room = every ? every - since : Infinity;
       if (every && room < 8) { brk(); room = every; }
-      const m = rem <= room + 10 ? rem : room;
-      const from = cursor[p.i.id] != null ? cursor[p.i.id] : posOf(p.i), to = advance(p.i, from, m);
-      steps.push({ iid: p.i.id, kind: k, mins: m, from, to, st: 'todo' }); cursor[p.i.id] = to;
-      rem -= m; since += m;
+      const m = rem <= room + 10 ? rem : room, last = m >= rem;
+      const to = p.kind === 'task' ? null : last ? p.to : Math.min(p.to, advance(p.i, from, m));
+      steps.push({ iid: p.i.id, kind: p.kind, mins: m, from: p.kind === 'task' ? null : from, to, st: 'todo' });
+      from = to; rem -= m; since += m;
       if (rem > 0) brk();
     }
-  });
-  const left = R.filter(x => x.need - x.a > 2).map(x => ({ i: x.i, left: x.need - x.a }));
-  return { steps, R, left, work: sum(steps.filter(s => s.kind !== 'break'), s => s.mins), total: sum(steps, s => s.mins) };
+  }));
+  const work = sum(steps.filter(s => s.kind !== 'break'), s => s.mins), total = sum(steps, s => s.mins);
+  const left = R.filter(x => x.need - x.mins > 2).map(x => ({ i: x.i, left: x.need - x.mins }));
+  return { steps, R, left, work, total, over: len && total > len ? total - len : 0 };
 }
 function stepText(st, i) {
+  if (st.kind === 'free') return st.st === 'done' ? hrs(st.actual) + ' studied' : 'Studying now';
   if (!i) return '';
   if (st.kind === 'video') return st.to >= i.secs && st.from === 0 ? `Watch all of it (${tclock(i.secs)})` : `Watch ${tclock(st.from)} → ${st.to >= i.secs ? 'the end' : tclock(st.to)}`;
   if (st.kind === 'book') return `Read pp ${i.p0 + st.from} → ${i.p0 + st.to - 1}${st.to >= i.pages ? ' (end)' : ''}`;
@@ -375,7 +427,7 @@ function stepDue(k, b) {
 }
 function complete(i) {
   const t = today();
-  if (!i.rep) { i.status = 'done'; i.doneOn = t; i.plan = ''; if (i.vid) i.pos = i.secs; if (i.pages) i.at = i.pages; return; }
+  if (!i.rep) { i.status = 'done'; i.doneOn = t; i.plan = ''; if (i.vid) i.pos = vEnd(i); if (i.pages) i.at = i.pages; return; }
   (i.hist = i.hist || []).push(t);
   let n = stepDue(i.rep, i.due || t), g = 0; while (n <= t && g++ < 400) n = stepDue(i.rep, n);
   if (i.until && n > i.until) { i.status = 'done'; i.doneOn = t; return; }
@@ -392,14 +444,14 @@ const progBar = i => { const p = progOf(i); return p > 0 && p < 1 ? `<span class
 function row(i, o = {}) {
   const k = kids(i.id), t = today(), late = i.due && i.status !== 'done' && i.due < t, run = S.session && S.session.steps.some(s => s.iid === i.id && s.st === 'todo');
   const col = o.collapsible && k.length ? `<button class="ib caret" data-act="fold" data-i="${i.id}" aria-label="Show or hide units">${ic(ui.fold && ui.fold[i.id] ? 'right' : 'down', 14)}</button>` : '';
-  const yt = i.vid ? `<a class="lki" href="${esc(ytUrl(i.vid, i.pos))}" target="_blank" rel="noopener noreferrer" title="Open on YouTube${i.pos ? ' at ' + tclock(i.pos) : ''}">${ic('video', 14)}</a>` : '';
+  const yt = i.vid ? `<a class="lki" href="${esc(ytUrl(i.vid, vAt(i)))}" target="_blank" rel="noopener noreferrer" title="Open on YouTube at ${tclock(vAt(i))}">${ic('video', 14)}</a>` : '';
   return `<div class="row ${i.status} ${ui.sel === i.id ? 'sel' : ''} ${o.ind ? 'ind' : ''}" style="--c:${colorOf(i)}" draggable="true" data-act="sel" data-i="${i.id}" ${o.drop ? `data-drop="${i.id}"` : ''}>
   ${col}<button class="chk" data-act="done" data-i="${i.id}" aria-label="Toggle done">${i.status === 'done' ? ic('check', 12) : ''}</button>
-  <div class="tt"><span class="t">${esc(i.title)}</span>${o.track ? `<span class="tk">${esc(crumb(i))}</span>` : ''}</div>
+  <div class="tt"><span class="t">${esc(isClip(i) ? i.title.replace(CLIP_RE, '') : i.title)}</span>${o.track ? `<span class="tk">${esc(crumb(i))}</span>` : vsub(i) ? `<span class="tk">${esc(vsub(i))}</span>` : ''}</div>
   ${progBar(i)}${yt}${i.vid ? '' : linkIcons(i)}
-  ${i.vid && i.secs ? `<span class="chip">${i.pos && i.status !== 'done' ? tclock(i.pos) + ' / ' : ''}${tclock(i.secs)}</span>` : ''}${i.pages ? `<span class="chip">${i.at && i.status !== 'done' ? 'p' + (i.p0 + i.at) + ' · ' : ''}${i.pages}p</span>` : ''}
-  ${k.length ? `<span class="chip">${nDone(k)}/${k.length}</span>` : ''}${i.rep ? `<span class="chip">↻ ${i.rep}</span>` : ''}${i.priority === 'high' ? '<span class="chip warn">High</span>' : ''}${i.plan && i.status !== 'done' ? `<span class="chip acc">${relDay(i.plan)}</span>` : ''}${i.due ? `<span class="chip ${late ? 'bad' : ''}">${late ? 'was due ' : 'due '}${fmt(i.due)}${i.time ? ' ' + i.time : ''}</span>` : ''}${i.est && !i.vid && !i.pages ? `<span class="chip">${hrs(i.est)}</span>` : ''}
-  ${o.topic && !i.parent ? `<button class="btn xs ghost" data-act="wizard" data-p="${i.pid}" data-topic="${i.id}" title="Add videos or units to this topic">${ic('plus', 12)} Add</button>` : ''}
+  ${i.vid && i.secs ? `<span class="chip">${vStarted(i) && i.status !== 'done' ? 'at ' + tclock(i.pos) + ' · ' : ''}${isClip(i) ? tclock(i.v0 || 0) + '–' + (vEnd(i) >= i.secs ? 'end' : tclock(vEnd(i))) : tclock(i.secs)}</span>` : ''}${i.pages ? `<span class="chip">${i.at && i.status !== 'done' ? 'p' + (i.p0 + i.at) + ' · ' : ''}${i.pages}p</span>` : ''}
+  ${k.length ? `<span class="chip">${nDone(k)}/${k.length}</span>` : ''}${i.later ? '<span class="chip">later</span>' : ''}${i.rep ? `<span class="chip">↻ ${i.rep}</span>` : ''}${i.priority === 'high' ? '<span class="chip warn">High</span>' : ''}${i.plan && i.status !== 'done' ? `<span class="chip acc">${relDay(i.plan)}</span>` : ''}${i.due ? `<span class="chip ${late ? 'bad' : ''}">${late ? 'was due ' : 'due '}${fmt(i.due)}${i.time ? ' ' + i.time : ''}</span>` : ''}${i.est && !i.vid && !i.pages ? `<span class="chip">${hrs(i.est)}</span>` : ''}
+  ${o.topic && !i.parent ? `<button class="btn xs ghost ${ui.addTo === i.id ? 'on' : ''}" data-act="addto" data-i="${i.id}" title="Add tasks, videos or video parts to this">${ic('plus', 12)} Add</button>` : ''}
   ${i.status !== 'done' ? `<button class="ib play ${run ? 'on' : ''}" data-act="quick" data-i="${i.id}" aria-label="Start a session on this" title="Start a session on this">${ic('play', 13)}</button>` : ''}</div>`;
 }
 const head = (title, lede, right = '') => `<header class="vh"><div><h1>${title}</h1>${lede ? `<p class="lede">${lede}</p>` : ''}</div>${right}</header>`;
@@ -410,8 +462,8 @@ function streak() { let n = 0, d = loggedOn(today()) ? today() : addDays(today()
 const lastTouch = i => { const ids = [i.id, ...kids(i.id).map(k => k.id)]; return S.logs.filter(l => ids.includes(l.iid)).reduce((m, l) => l.date > m ? l.date : m, i.created || ''); };
 function continueList() {
   const open = S.items.filter(i => i.status !== 'done' && !i.later);
-  const started = open.filter(i => !openKids(i.id).length && ((i.vid && i.pos > 0) || (i.pages && i.at > 0) || i.status === 'doing'));
-  const topics = open.filter(t => !t.parent && kids(t.id).length && openKids(t.id).length && kids(t.id).some(k => k.status === 'done' || k.pos > 0 || k.at > 0) && !started.some(s => s.parent === t.id));
+  const started = open.filter(i => !openKids(i.id).length && (vStarted(i) || (i.pages && i.at > 0) || i.status === 'doing'));
+  const topics = open.filter(t => !t.parent && kids(t.id).length && openKids(t.id).length && kids(t.id).some(k => k.status === 'done' || vStarted(k) || k.at > 0) && !started.some(s => s.parent === t.id));
   return [...started, ...topics].sort((a, b) => lastTouch(b).localeCompare(lastTouch(a))).slice(0, 6);
 }
 function homeView() {
@@ -419,24 +471,27 @@ function homeView() {
   const wk = mondayOf(t), pl = getPlan(), s = S.session;
   const stats = `<div class="stats"><div><b>${hrs(loggedOn(t))}</b><span>today</span></div><div><b>${hrs(sum(S.logs.filter(l => l.date >= wk), l => l.mins))}</b><span>this week</span></div><div><b>${streak()}</b><span>day streak</span></div></div>`;
   let hero;
-  if (s) { const st = s.steps[s.cur], i = st && item(st.iid); hero = `<section class="hero live"><div class="eyebrow">${ic('chair', 14)} Session in progress · step ${Math.min(s.cur + 1, s.steps.length)} of ${s.steps.length}</div><h2>${st ? st.kind === 'break' ? 'Break' : esc(i ? i.title : '') : 'All steps done'}</h2>${st && i ? `<div class="meta">${esc(stepText(st, i))} · <span class="tm"></span></div>` : ''}<div class="actions"><button class="btn acc big" data-act="srun">${ic('play')} Back to the session</button><button class="btn ghost" data-act="send">End session</button></div></section>`; }
-  else hero = `<section class="hero"><div class="eyebrow">${ic('chair', 14)} Sit down</div><h2>How long are you sitting?</h2>
-    <p class="meta">Paste the video, playlist or book you want to get through. You get a plan for this sitting with exact timestamps and pages, and it remembers where you stop for next time.</p>
-    <div class="lenbtns">${[45, 60, 90, 120, 180].map(m => `<button class="btn big" data-act="sit" data-len="${m}">${m < 60 ? m + ' min' : m / 60 + (m === 60 ? ' hour' : ' hours')}</button>`).join('')}</div></section>`;
+  if (s) { const st = s.steps[s.cur], i = st && item(st.iid); hero = `<section class="hero live"><div class="eyebrow">${ic('chair', 14)} ${s.paused ? 'Session paused' : 'Session in progress'}${s.free ? '' : ` · step ${Math.min(s.cur + 1, s.steps.length)} of ${s.steps.length}`}</div><h2>${st ? st.kind === 'break' ? 'Break' : esc(i ? i.title : 'Studying') : 'All steps done'}</h2>${st ? `<div class="meta">${st.kind === 'free' || !i ? '' : esc(stepText(st, i)) + ' · '}<span class="tm"></span></div>` : ''}<div class="actions"><button class="btn acc big" data-act="srun">${ic('play')} Back to the session</button><button class="btn ghost" data-act="spause">${ic(s.paused ? 'play' : 'pause', 13)} ${s.paused ? 'Resume' : 'Pause'}</button><button class="btn ghost" data-act="send">End</button></div></section>`; }
+  else hero = `<section class="hero"><h2>Ready to study?</h2>
+    <p class="meta">Pick the videos, chapters, pages or tasks you will get through. Where you stop is remembered for next time.</p>
+    <div class="lenbtns"><button class="btn big acc" data-act="sit">${ic('list')} Plan a session</button><button class="btn big" data-act="free">${ic('clock')} Just start a timer</button></div>
+    <div class="herolim"><span class="mute small">With a time limit:</span>${[60, 90, 120, 180].map(m => `<button class="btn sm ghost" data-act="sit" data-len="${m}">${m / 60}h</button>`).join('')}<form class="untilf" data-form="until"><span class="mute small">or until</span><input type="time" name="t" value="${untilGuess()}" required aria-label="Work until"><button class="btn sm">Go</button></form></div></section>`;
   const cont = continueList();
   const ccard = i => { const k = kids(i.id).length, nx = k ? openKids(i.id)[0] : null; return `<div class="cc2" style="--c:${colorOf(i)}"><div class="cct"><span class="kic">${ic(k ? 'list' : KIC[kindOf(i)], 14)}</span><div class="tt"><span class="t" data-act="sel" data-i="${i.id}">${esc(i.title)}</span><span class="tk">${esc(crumb(i))}</span></div></div>
     <div class="ccp"><span class="pbar big"><i style="width:${Math.round(progOf(i) * 100)}%"></i></span><span class="mute small">${nx ? 'Next: ' + esc(nx.title) : esc(progText(i))}</span></div>
     <div class="cca"><button class="btn sm acc" data-act="quick" data-i="${i.id}">${ic('play', 12)} ${hrs(Math.min(topicNeed(i), S.settings.focus || 50))}</button><button class="btn sm" data-act="sit" data-add="${i.id}">${ic('plus', 12)} Plan a session</button><span class="grow"></span><span class="mute small">${hrs(topicNeed(i))} left</span></div></div>`; };
-  const sug = pl.days[0].list.filter(x => item(x.iid) && !cont.some(c => c.id === x.iid || c.id === item(x.iid).parent)).slice(0, 5);
-  const tracks = ordered().filter(({ p }) => !p.parent).map(({ p }) => ({ p, st: trackStats(p, pl) }));
-  const recent = (S.sessions || []).slice(-4).reverse();
+  const dueT = S.items.filter(i => i.status !== 'done' && !i.later && !openKids(i.id).length && ((i.due && i.due <= t) || (i.plan && i.plan <= t))).slice(0, 6);
+  const tracks = ordered().filter(({ p }) => !p.parent).map(({ p }) => ({ p, st: trackStats(p, pl) })).filter(x => x.st.total > 0);
+  const real = (S.sessions || []).filter(r => r.mins >= 1 || r.done.length), todayS = real.filter(r => r.date === t), recent = real.filter(r => r.date !== t).slice(-4).reverse();
+  const sRow = (r, when) => `<div class="srow"><span class="mute">${when}</span><b>${hrs(r.mins)}</b><span class="grow">${esc(r.done.map(d => d.title + (d.text ? ' · ' + d.text : '')).slice(0, 3).join('  |  ') || 'No steps finished')}</span></div>`;
   const nIn = inboxItems().length;
   return head(`<span class="eyebrow">${long(t)}</span>${hi}`, '', stats) + hero +
     (nIn ? `<div class="nudge">${ic('inbox')}<span><b>${nIn}</b> unsorted ${nIn === 1 ? 'thing' : 'things'} in your Inbox.</span><button class="btn sm" data-act="nav" data-v="inbox">Sort Inbox</button></div>` : '') +
     (cont.length ? `<section class="sec"><h3>Continue where you left off</h3><div class="cgrid">${cont.map(ccard).join('')}</div></section>` : '') +
-    (sug.length ? `<section class="sec"><div class="sech"><h3>Your planner suggests for today</h3><button class="linkbtn" data-act="sit" data-addplan="1">Plan a session with these</button></div>${sug.map(x => { const i = item(x.iid); return `<div class="row slim" style="--c:${colorOf(i)}" data-act="sel" data-i="${i.id}"><span class="dot"></span><span class="kic">${ic(KIC[kindOf(i)], 13)}</span><div class="tt"><span class="t">${esc(i.title)}</span><span class="tk">${esc(crumb(i))}</span></div>${why(x.why) ? `<span class="chip warn">${why(x.why)}</span>` : ''}<span class="mins">${hrs(x.mins)}</span><button class="ib play" data-act="quick" data-i="${i.id}" title="Start a session on this">${ic('play', 13)}</button></div>`; }).join('')}</section>` : '') +
+    `<section class="sec"><div class="sech"><h3>Today</h3><span class="mute small">${hrs(loggedOn(t))} worked${todayS.length ? ' in ' + todayS.length + (todayS.length === 1 ? ' session' : ' sessions') : ''}</span></div>${todayS.length ? todayS.map(r => sRow(r, hhmm(r.t0))).join('') : '<p class="empty">No sessions yet today.</p>'}
+    ${dueT.length ? `<div class="sub3">Due today</div>${dueT.map(i => row(i, { track: 1 })).join('')}` : ''}</section>` +
     (tracks.length ? `<section class="sec"><div class="sech"><h3>Tracks</h3><button class="linkbtn" data-act="nav" data-v="planner">Open planner</button></div><div class="mgrid">${tracks.map(({ p, st }) => `<button class="mt" style="--c:${p.color}" data-act="nav" data-v="project" data-p="${p.id}"><span class="mth"><span class="dot"></span><b>${esc(p.name)}</b>${badge(st)}</span><span class="meter"><i style="width:${st.pct}%"></i></span><span class="mute small">${st.done}/${st.total} done · ${hrs(st.remM)} left${st.fin ? ' · ~' + fmt(st.fin) : ''}</span></button>`).join('')}</div></section>` : '') +
-    (recent.length ? `<section class="sec"><h3>Recent sessions</h3>${recent.map(r => `<div class="srow"><span class="mute">${relDay(r.date)}</span><b>${hrs(r.mins)}</b><span class="grow">${esc(r.done.map(d => d.title).slice(0, 3).join(' · ') || 'No steps finished')}</span></div>`).join('')}</section>` : '');
+    (recent.length ? `<section class="sec"><h3>Earlier sessions</h3>${recent.map(r => sRow(r, relDay(r.date))).join('')}</section>` : '');
 }
 
 /* ---------- Inbox ---------- */
@@ -509,10 +564,13 @@ function plannerView() {
 /* ---------- Track ---------- */
 function projectView() {
   const p = proj(ui.pid); if (!p) return '';
-  const pl = getPlan(), st = trackStats(p, pl), sp = kidsP(p.id), sd = !!ui.showDone;
+  const pl = getPlan(), st = trackStats(p, pl), hl = !!S.settings.hideLater, sp = kidsP(p.id).filter(c => !(hl && isLaterTrack(c))), sd = !!ui.showDone;
+  const nLater = S.items.filter(i => i.pid === p.id && i.later && i.status !== 'done').length + kidsP(p.id).filter(isLaterTrack).length;
   const tops = S.items.filter(i => i.pid === p.id && !i.parent);
-  const vis = i => sd || i.status !== 'done' || kids(i.id).some(k => k.status !== 'done');
-  const list = tops.filter(vis).flatMap(i => [row(i, { drop: 1, collapsible: 1, topic: 1 }), ...(ui.fold && ui.fold[i.id] ? [] : kids(i.id).filter(vis).map(k => row(k, { ind: 1, drop: 1 })))]).join('');
+  const vis = i => !(hl && i.later) && (sd || i.status !== 'done' || kids(i.id).some(k => k.status !== 'done'));
+  const addToForm = t => `<form class="addto" data-form="sub" data-i="${t.id}"><textarea name="title" rows="3" placeholder="Add to ${esc(t.title)}, one per line:&#10;• a task, e.g. Subsets problems&#10;• a YouTube link (with 10:00-45:00 or “till 45:00” for just a part; the same link again continues where the last part ended)" required></textarea>
+    <div class="addact"><button class="btn sm pri">Add</button><button type="button" class="btn sm ghost" data-act="wizard" data-p="${t.pid}" data-topic="${t.id}">${ic('list', 13)} From a playlist…</button><span class="grow"></span><button type="button" class="ib" data-act="addto" data-i="${t.id}" aria-label="Close">${ic('x', 13)}</button></div></form>`;
+  const list = tops.filter(vis).flatMap(i => [row(i, { drop: 1, collapsible: 1, topic: 1 }), ...(ui.fold && ui.fold[i.id] ? [] : kids(i.id).filter(vis).map(k => row(k, { ind: 1, drop: 1 }))), ...(ui.addTo === i.id ? [addToForm(i)] : [])]).join('');
   const nDoneAll = S.items.filter(i => i.pid === p.id && i.status === 'done').length;
   const kindOpts = Object.entries(KINDS).map(([k, [n]]) => `<option value="${k}" ${p.kind === k ? 'selected' : ''}>${n}</option>`).join('');
   return `<header class="vh track"><div class="tth"><input type="color" value="${p.color}" data-f="color" data-p="${p.id}" aria-label="Colour"><input class="nm" value="${esc(p.name)}" data-f="name" data-p="${p.id}" aria-label="Track name"></div>
@@ -520,7 +578,7 @@ function projectView() {
   <section class="card tsum"><div class="tstats"><div><b>${st.pct}%</b><span>${st.done}/${st.total} done</span></div><div><b>${hrs(st.remM)}</b><span>left</span></div><div><b>${st.fin ? fmt(st.fin) : '—'}</b><span>projected finish</span></div><div>${badge(st)}</div></div>
     <div class="meter" style="--c:${p.color}"><i style="width:${st.pct}%"></i></div>
     ${st.status === 'late' || st.status === 'never' ? `<div class="warnline">Needs ~${hrs(st.need)} a day to finish by ${fmt(p.end)}, gets ~${hrs(st.getting)}.</div>` : ''}
-    <div class="tset">
+    <details class="tsetd" ${ui.tsetOpen ? 'open' : ''}><summary>Track settings <span class="mute">· ${p.end ? 'finish by ' + fmt(p.end) : 'no finish date'} · ${(WEIGHTS.find(([w]) => w === +p.weight) || [0, 'Normal'])[1]} priority${p.paused ? ' · paused' : ''}</span></summary><div class="tset">
       <label>Kind<select data-f="kind" data-p="${p.id}">${kindOpts}</select></label>
       <label>Finish by<input type="date" data-f="end" data-p="${p.id}" value="${p.end || ''}"></label>
       <label>Priority<select data-f="weight" data-p="${p.id}">${WEIGHTS.map(([w, n]) => `<option value="${w}" ${+p.weight === w ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
@@ -528,12 +586,12 @@ function projectView() {
       <label>Longest block a day (min)<input type="number" min="15" step="15" data-f="chunk" data-p="${p.id}" value="${p.chunk}"></label>
       ${p.kind === 'book' ? `<label>Reading speed (min/page)<input type="number" min="0.5" step="0.5" data-f="mpp" data-p="${p.id}" value="${p.mpp}"></label>` : ''}
       <label class="tog"><input type="checkbox" data-f="paused" data-p="${p.id}" ${p.paused ? 'checked' : ''}> Paused</label>
-    </div></section>
+    </div></details></section>
   ${sp.length ? `<section class="sec"><h3>Sub-tracks</h3>${sp.map(c => `<div class="row" style="--c:${c.color}" data-act="nav" data-v="project" data-p="${c.id}"><span class="dot"></span><div class="tt"><span class="t">${esc(c.name)}</span></div><span class="chip">${projPct(c.id)}%</span></div>`).join('')}</section>` : ''}
-  <section class="sec"><div class="sech"><h3>Topics and units, in order</h3>${nDoneAll ? `<button class="linkbtn" data-act="showdone">${sd ? 'Hide' : 'Show'} ${nDoneAll} done</button>` : ''}</div>
-  ${capture('track', 'Add a topic or unit, e.g. Recursion. Paste a link to attach it. Use “Add a topic” for playlists and books.', `data-pid="${p.id}"`)}
+  <section class="sec"><div class="sech"><h3>Topics and units, in order</h3><span class="lbtns">${nLater ? `<button class="linkbtn" data-act="hidelater">${hl ? 'Show' : 'Hide'} later (${nLater})</button>` : ''}${nDoneAll ? `<button class="linkbtn" data-act="showdone">${sd ? 'Hide' : 'Show'} ${nDoneAll} done</button>` : ''}</span></div>
+  ${capture('track', 'Add a topic or task, e.g. Recursion. Paste a YouTube link or a book path to add it.', `data-pid="${p.id}"`)}
   ${list || '<p class="empty">Nothing yet. Use “Add a topic” to bring in a YouTube playlist (all of it or a range of videos), single videos or a book.</p>'}
-  <p class="mute small">Drag to reorder. Plans work top to bottom. “Add” on a topic brings in more videos for it.</p></section>
+  <p class="mute small">Drag to reorder. “Add” on a topic adds tasks, videos, parts of a video or videos from a playlist.</p></section>
   <section class="sec"><h3>Notes and resources</h3><textarea class="notes" data-f="notes" data-p="${p.id}" placeholder="Overall plan, resources, links…">${esc(p.notes)}</textarea>
   ${linksBlock(p, 'proj')}</section>`;
 }
@@ -580,7 +638,7 @@ function logView() {
   const t = today(), wk = mondayOf(t), lw = addDays(wk, -7), s = (id, f, to) => sum(S.logs.filter(l => l.pid === id && l.date >= f && l.date < to), l => l.mins);
   const last = Array.from({ length: 14 }, (_, k) => addDays(t, k - 13)), per = last.map(d => loggedOn(d)), mx = Math.max(60, ...per);
   const tbl = S.projects.map(p => `<tr><td><span class="dot" style="--c:${p.color}"></span> ${esc(ppath(p))}</td><td>${hrs(s(p.id, wk, addDays(wk, 7)))}</td><td>${hrs(s(p.id, lw, wk))}</td><td>${hrs(s(p.id, '0', '9'))}</td></tr>`).join('');
-  const rec = [...S.logs].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30).map(l => `<tr><td>${fmt(l.date)}</td><td>${esc(l.iid && item(l.iid) ? item(l.iid).title : (proj(l.pid) || {}).name || 'Deleted')}</td><td>${l.mins} min</td><td>${esc(l.note || '')}</td><td><button class="ib red" data-act="dell" data-l="${l.id}" aria-label="Remove">${ic('x', 13)}</button></td></tr>`).join('');
+  const rec = [...S.logs].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30).map(l => `<tr><td>${fmt(l.date)}</td><td>${esc(l.iid && item(l.iid) ? item(l.iid).title : (proj(l.pid) || {}).name || (l.pid ? 'Deleted' : l.note || 'Study session'))}</td><td>${l.mins} min</td><td>${esc(l.note || '')}</td><td><button class="ib red" data-act="dell" data-l="${l.id}" aria-label="Remove">${ic('x', 13)}</button></td></tr>`).join('');
   return head('Time log', '', `<div class="stats"><div><b>${streak()}</b><span>day streak</span></div><div><b>${hrs(sum(S.logs.filter(l => l.date >= wk), l => l.mins))}</b><span>this week</span></div></div>`) +
     `<section class="card"><h3 class="m0">Last 14 days</h3><div class="spark">${last.map((d, k) => `<div title="${short(d)} · ${hrs(per[k])}"><i style="height:${Math.round(100 * per[k] / mx)}%"></i><span>${WD[dow(d)][0]}</span></div>`).join('')}</div></section>
     <form class="cap row3" data-form="log"><select name="pid" aria-label="Track">${popts()}</select><input type="number" name="mins" min="5" step="5" value="60" aria-label="Minutes"><input type="date" name="date" value="${t}" aria-label="Date"><input name="note" placeholder="What did you do?"><button class="btn">Log time</button></form>
@@ -628,33 +686,35 @@ function detail() {
   const par = i.parent && item(i.parent), p = proj(i.pid);
   return `<div class="dhd"><span class="crumb">${p ? esc(p.name) : 'Inbox'}${par ? ' / ' + esc(par.title) : ''}</span><button class="ib" data-act="close" aria-label="Close">${ic('x')}</button></div>
   <textarea class="dtitle" data-f="title" data-i="${i.id}" rows="1">${esc(i.title)}</textarea>
-  <div class="dq">${i.status !== 'done' ? `<button class="btn acc sm" data-act="quick" data-i="${i.id}">${ic('play', 13)} Session</button><button class="btn sm" data-act="sit" data-add="${i.id}">${ic('plus', 13)} Plan a session</button>` : ''}<button class="btn sm" data-act="done" data-i="${i.id}">${ic('check', 13)} ${i.status === 'done' ? 'Undo done' : 'Done'}</button>
+  <div class="dq">${i.status !== 'done' ? `<button class="btn acc sm" data-act="quick" data-i="${i.id}">${ic('play', 13)} Start</button><button class="btn sm" data-act="sit" data-add="${i.id}">${ic('plus', 13)} Plan a session</button>` : ''}<button class="btn sm" data-act="done" data-i="${i.id}">${ic('check', 13)} ${i.status === 'done' ? 'Undo done' : 'Done'}</button>
   ${i.status !== 'done' ? (i.later ? `<button class="btn sm" data-act="back" data-i="${i.id}">Bring back</button>` : `<button class="btn sm" data-act="later" data-i="${i.id}">${ic('later', 13)} Later</button>`) : ''}</div>
   ${i.status !== 'done' && !i.later ? `<p class="plan-note">${ic('map', 13)} ${ses ? `Planner: ${relDay(nextS.d)}, ${hrs(ses.mins)}${pl.itemEnd[i.id] && pl.itemEnd[i.id] !== nextS.d ? `, finishes ${relDay(pl.itemEnd[i.id])}` : ''}` : k.length ? `${hrs(topicNeed(i))} left in this topic.` : i.pid ? (p && p.paused ? 'Track is paused.' : 'Not scheduled in the next year.') : 'In the Inbox: not planned until it has a track or a date.'}</p>` : i.later ? `<p class="plan-note">${ic('later', 13)} Parked in Later${i.wake ? ', comes back ' + relDay(i.wake) : ''}.</p>` : ''}
-  ${i.vid ? `<div class="card mini"><div class="ch"><b>${ic('video', 14)} YouTube video · ${tclock(i.secs)}</b><a class="btn sm" href="${esc(ytUrl(i.vid, i.pos))}" target="_blank" rel="noopener noreferrer">Open${i.pos ? ' at ' + tclock(i.pos) : ''}</a></div>
-    <label class="f">Watched up to (m:ss)<input data-clock="pos" data-i="${i.id}" value="${tclock(i.pos)}"></label><div class="pbar big"><i style="width:${Math.round(progOf(i) * 100)}%"></i></div></div>` : ''}
+  ${i.vid ? `<div class="card mini"><div class="ch"><b>${ic('video', 14)} YouTube video · ${tclock(i.secs)}</b><a class="btn sm" href="${esc(ytUrl(i.vid, vAt(i)))}" target="_blank" rel="noopener noreferrer">Open at ${tclock(vAt(i))}</a></div>
+    <div class="f3"><label class="f">From<input data-vclip="v0" data-i="${i.id}" value="${tclock(i.v0 || 0)}"></label><label class="f">To<input data-vclip="v1" data-i="${i.id}" value="${tclock(vEnd(i))}"></label><label class="f">Reached<input data-clock="pos" data-i="${i.id}" value="${tclock(vAt(i))}"></label></div>
+    <div class="pbar big"><i style="width:${Math.round(progOf(i) * 100)}%"></i></div>
+    ${chapterBlock(i)}</div>` : ''}
   ${i.pages || (p && p.kind === 'book' && !k.length) ? `<div class="card mini"><b>${ic('book', 14)} Pages</b><div class="f3">
     <label class="f">First page<input type="number" min="1" data-f="p0" data-i="${i.id}" value="${i.p0 || 1}"></label><label class="f">Number of pages<input type="number" min="0" data-f="pages" data-i="${i.id}" value="${i.pages || ''}"></label><label class="f">Read up to page<input type="number" min="0" data-page="${i.id}" value="${i.at ? i.p0 + i.at - 1 : ''}"></label></div>${i.pages ? `<div class="pbar big"><i style="width:${Math.round(progOf(i) * 100)}%"></i></div>` : ''}</div>` : ''}
   <div class="f2">
     <label class="f">Status<select data-f="status" data-i="${i.id}">${opt('todo', 'To do', i.status === 'todo')}${opt('doing', 'In progress', i.status === 'doing')}${opt('done', 'Done', i.status === 'done')}</select></label>
     <label class="f">Track<select data-f="pid" data-i="${i.id}">${opt('', 'Inbox', !i.pid)}${ordered().map(({ p: q, d }) => opt(q.id, '– '.repeat(d) + q.name, q.id === i.pid)).join('')}</select></label>
-    ${i.vid || i.pages ? '' : `<label class="f">Estimate (minutes)<input type="number" min="0" step="5" data-f="est" data-i="${i.id}" value="${i.est || ''}" placeholder="${p ? p.unit : 30}"></label>`}
-    <label class="f">Priority<select data-f="priority" data-i="${i.id}">${opt('', 'Normal', !i.priority)}${opt('high', 'High', i.priority === 'high')}</select></label>
     <label class="f">Deadline<input type="date" data-f="due" data-i="${i.id}" value="${i.due}"></label>
-    <label class="f">Do on (pin to a day)<input type="date" data-f="plan" data-i="${i.id}" value="${i.plan || ''}"></label>
-    <label class="f">Not before<input type="date" data-f="after" data-i="${i.id}" value="${i.after || ''}"></label>
     <div class="f">Time spent<b class="big">${hrs(spent(i))}</b></div>
     ${i.later ? `<label class="f">Bring back on<input type="date" data-f="wake" data-i="${i.id}" value="${i.wake || ''}"></label>` : ''}
   </div>
-  <details class="more" ${i.rep || i.time || i.start ? 'open' : ''}><summary>Time of day, repeats, date range</summary><div class="f2">
+  <details class="more" ${ui.moreOpen || i.rep || i.time || i.start || i.plan || i.after || i.priority || (i.est && !i.vid && !i.pages) ? 'open' : ''}><summary>More options: priority, estimate, pin to a day, repeats</summary><div class="f2">
+    <label class="f">Priority<select data-f="priority" data-i="${i.id}">${opt('', 'Normal', !i.priority)}${opt('high', 'High', i.priority === 'high')}</select></label>
+    ${i.vid || i.pages ? '' : `<label class="f">Estimate (minutes)<input type="number" min="0" step="5" data-f="est" data-i="${i.id}" value="${i.est || ''}" placeholder="${p ? p.unit : 30}"></label>`}
+    <label class="f">Do on (pin to a day)<input type="date" data-f="plan" data-i="${i.id}" value="${i.plan || ''}"></label>
+    <label class="f">Not before<input type="date" data-f="after" data-i="${i.id}" value="${i.after || ''}"></label>
     <label class="f">Time<input type="time" data-f="time" data-i="${i.id}" value="${i.time || ''}"></label>
     <label class="f">Repeats<select data-f="rep" data-i="${i.id}">${[['', 'Does not repeat'], ['daily', 'Every day'], ['weekdays', 'Every weekday'], ['weekly', 'Every week'], ['monthly', 'Every month']].map(([v, l]) => opt(v, l, (i.rep || '') === v)).join('')}</select></label>
     <label class="f">Repeat until<input type="date" data-f="until" data-i="${i.id}" value="${i.until || ''}"></label>
     <label class="f">Range start<input type="date" data-f="start" data-i="${i.id}" value="${i.start}"></label></div></details>
   <h3>Notes</h3><textarea class="notes" data-f="notes" data-i="${i.id}" placeholder="What is this, how will you approach it, what you learned">${esc(i.notes)}</textarea>
   <h3>Links</h3>${linksBlock(i, 'item')}
-  ${i.parent ? '' : `<div class="sech"><h3>${k.length ? `Units · ${nDone(k)}/${k.length}` : 'Units'}</h3>${i.pid ? `<button class="linkbtn" data-act="wizard" data-p="${i.pid}" data-topic="${i.id}">+ Videos or chapters</button>` : ''}</div>${k.map(x => `<div class="sub ${x.status}"><button class="chk" data-act="done" data-i="${x.id}">${x.status === 'done' ? ic('check', 12) : ''}</button><span class="grow" data-act="sel" data-i="${x.id}">${esc(x.title)}</span>${x.vid ? `<span class="mute small">${tclock(x.secs)}</span>` : ''}</div>`).join('')}
-  <form class="cap slim" data-form="sub" data-i="${i.id}"><input name="title" placeholder="Add a unit (lecture, chapter…)" required autocomplete="off"><button class="btn sm">Add</button></form>`}
+  ${i.parent ? '' : `<div class="sech"><h3>${k.length ? `Units · ${nDone(k)}/${k.length}` : 'Units'}</h3>${i.pid ? `<button class="linkbtn" data-act="wizard" data-p="${i.pid}" data-topic="${i.id}">+ Videos or chapters</button>` : ''}</div>${k.map(x => `<div class="sub ${x.status}"><button class="chk" data-act="done" data-i="${x.id}">${x.status === 'done' ? ic('check', 12) : ''}</button><span class="grow" data-act="sel" data-i="${x.id}">${esc(x.title)}</span>${x.vid ? `<span class="mute small">${tclock(vEnd(x) - (x.v0 || 0))}</span>` : ''}</div>`).join('')}
+  <form class="cap slim" data-form="sub" data-i="${i.id}"><input name="title" placeholder="Add a task, or a YouTube link (10:00-45:00 for a part)" required autocomplete="off"><button class="btn sm">Add</button></form>`}
   <div class="dfoot"><button class="linkbtn red" data-act="deli" data-i="${i.id}">Delete</button></div>`;
 }
 
@@ -664,74 +724,190 @@ function detail() {
 function openSit(len, addIds = []) {
   if (S.session) { ui.run = true; return; }
   const lp = proj(S.settings.lastPid) ? S.settings.lastPid : '';
-  ui.sit = ui.sit && ui.modal === 'sit' ? ui.sit : { len: len || S.settings.sit || 120, res: [], busy: false, err: '', hint: null, pid: lp };
-  if (len) ui.sit.len = len;
-  addIds.forEach(id => { if (item(id) && !ui.sit.res.some(r => r.iid === id)) ui.sit.res.push({ iid: id, lock: null }); });
+  if (!(ui.sit && ui.modal === 'sit')) ui.sit = { limit: 0, until: '', res: [], busy: false, err: '', hint: null, pid: lp, open: lp ? { ['t:' + lp]: true } : {} };
+  if (len) { ui.sit.limit = len; ui.sit.until = ''; }
+  addIds.forEach(id => { const it = item(id); if (it) { ui.sit.open['t:' + (it.pid || 'inbox')] = true; if (!ui.sit.res.some(r => r.iid === id)) ui.sit.res.push({ iid: id }); } });
   ui.modal = 'sit';
 }
-function sitModal() {
-  const z = ui.sit, plan_ = buildSession(z.len, z.res), t0 = Date.now(), inRes = new Set(z.res.map(r => r.iid));
-  const cont = continueList().filter(i => !inRes.has(i.id)), sug = getPlan().days[0].list.map(x => item(x.iid)).filter(i => i && !inRes.has(i.id) && !cont.some(c => c.id === i.id || c.id === i.parent)).slice(0, 5);
-  const pickGroups = [[null, 'Inbox'], ...ordered().map(({ p }) => [p.id, p.name])].map(([id, n]) => {
-    const l = S.items.filter(i => (i.pid || null) === id && i.status !== 'done' && !i.later && !inRes.has(i.id) && (!i.parent || !inRes.has(i.parent)));
-    const opts = l.filter(i => !i.parent).flatMap(i => [`<option value="${i.id}">${esc(i.title)}${kids(i.id).length ? ` (topic · ${openKids(i.id).length} left)` : ''}</option>`, ...openKids(i.id).slice(0, 40).map(k => `<option value="${k.id}">   ${esc(k.title)}</option>`)]);
-    return opts.length ? `<optgroup label="${esc(n)}">${opts.join('')}</optgroup>` : '';
+const sitLen = z => z.until ? Math.max(10, minsUntil(z.until)) : z.limit || 0;
+function pickPanel(z) {
+  const sel = new Set(z.res.map(r => r.iid)), open = z.open || (z.open = {});
+  const groups = [[null, 'Inbox', '#6b6b76'], ...ordered().filter(({ p }) => !hiddenTrack(p)).map(({ p }) => [p.id, ppath(p), p.color])];
+  const box = (i, inTopic) => {
+    const on = sel.has(i.id) || inTopic, ok = !i.parent && openKids(i.id).length, pt = progText(i);
+    return `<label class="pkl ${on ? 'on' : ''}"><input type="checkbox" data-sitchk="${i.id}" ${on ? 'checked' : ''} ${inTopic ? 'disabled' : ''}><span class="kic">${ic(ok ? 'list' : KIC[kindOf(i)], 12)}</span>${isClip(i) ? `<span class="rng">${tclock(i.v0 || 0)}–${vEnd(i) >= i.secs ? 'end' : tclock(vEnd(i))}</span>` : ''}<span class="grow" title="${esc(i.title)}">${esc(isClip(i) ? i.title.replace(CLIP_RE, '') : i.title)}</span><span class="mute small nw">${ok ? ok + ' left · ' : pt && (vStarted(i) || i.at) ? esc(pt) + ' · ' : ''}${hrs(ok ? topicNeed(i) : needOf(i))}</span></label>`;
+  };
+  const out = groups.map(([pid, name, color]) => {
+    const tops = S.items.filter(i => (i.pid || null) === pid && !i.parent && i.status !== 'done' && !i.later);
+    if (!tops.length) return '';
+    const k = 't:' + (pid || 'inbox'), isOpen = !!open[k], nSel = S.items.filter(i => (i.pid || null) === pid && sel.has(i.id)).length;
+    const body = isOpen ? tops.map(t => {
+      const ok = openKids(t.id), tk = 'i:' + t.id, tOpen = !!open[tk];
+      return `<div class="pkr">${ok.length ? `<button class="ib" data-act="sitfold" data-k="${tk}" aria-label="Show units">${ic(tOpen ? 'down' : 'right', 13)}</button>` : '<span class="pksp"></span>'}${box(t, false)}</div>${ok.length && tOpen ? ok.map(u => `<div class="pkr ind"><span class="pksp"></span>${box(u, sel.has(t.id))}</div>`).join('') : ''}`;
+    }).join('') : '';
+    return `<button class="pkh" data-act="sitfold" data-k="${k}" style="--c:${color}">${ic(isOpen ? 'down' : 'right', 13)}<span class="dot"></span><b>${esc(name)}</b><span class="mute small">${tops.length} open</span>${nSel ? `<span class="chip acc">${nSel} picked</span>` : ''}</button>${body}`;
   }).join('');
+  return out || '<p class="empty">Nothing open yet. Add tasks inside your tracks, or paste a link above.</p>';
+}
+function resCard(x, n) {
+  const i = x.i, p0 = x.pieces[0], k = x.isT ? 'topic' : kindOf(i);
+  let ctl = '';
+  if (!x.isT && i.vid && i.secs) {
+    ensureChapters(i);
+    const e = vEnd(i), from = p0 ? p0.from : x.r.a != null ? x.r.a : vAt(i), to = p0 ? p0.to : from, cl = chList(i);
+    ctl = `<div class="rctl"><span>Watch</span><input class="xs" data-rv="a" data-i="${i.id}" value="${tclock(from)}" aria-label="From"><span>→</span><input class="xs" data-rv="b" data-i="${i.id}" value="${tclock(to)}" aria-label="To"><span class="mute small">of ${tclock(e)}</span></div>`
+      + (cl.length ? `<div class="rctl"><span>Chapters</span><select class="sm" data-rch="a" data-i="${i.id}" aria-label="First chapter">${cl.map(c => `<option value="${c.s}" ${c.s <= from && from < c.e ? 'selected' : ''}>${tclock(c.s)} · ${esc(c.title)}</option>`).join('')}</select><span>→</span><select class="sm" data-rch="b" data-i="${i.id}" aria-label="Last chapter">${cl.map(c => `<option value="${c.e}" ${c.s < to && to <= c.e ? 'selected' : ''}>${esc(c.title)} (ends ${tclock(c.e)})</option>`).join('')}</select></div>`
+        : Array.isArray(i.ch) || !serverMode ? '' : '<div class="rctl mute small">Looking for chapters…</div>')
+      + (p0 && (p0.to < e || p0.from > vAt(i)) ? `<button class="linkbtn small" data-act="sitsave" data-i="${i.id}">${ic('plus', 12)} Also save ${tclock(p0.from)} → ${tclock(p0.to)} as a task</button>` : '');
+  } else if (!x.isT && i.pages) {
+    const from = p0 ? p0.from : i.at || 0, to = p0 ? p0.to : from;
+    ctl = `<div class="rctl"><span>Read pages</span><input class="xs" type="number" data-rb="a" data-i="${i.id}" value="${i.p0 + from}" aria-label="First page"><span>→</span><input class="xs" type="number" data-rb="b" data-i="${i.id}" value="${i.p0 + Math.max(from, to) - 1}" aria-label="Last page"><span class="mute small">of ${i.p0 + i.pages - 1}</span></div>`;
+  } else if (!x.isT && /\.pdf|^file:/i.test((i.links[0] || {}).url || '')) {
+    ctl = `<div class="rctl warnc">How many pages does it have? <input class="xs" type="number" min="1" data-sitpages="${i.id}" aria-label="Pages"></div>`;
+  } else {
+    ctl = `<div class="rctl"><span>${x.isT ? 'Work through it for' : 'Spend'}</span><input class="xs" type="number" min="5" step="5" data-rm data-i="${i.id}" value="${x.mins}" aria-label="Minutes"><span>min</span></div>${x.isT && x.pieces.length ? `<div class="rsub2">${x.pieces.map(p => `<span>${esc(p.i.title)}${p.kind === 'task' ? '' : ' · ' + esc(stepText(p, p.i))}</span>`).join('')}</div>` : ''}`;
+  }
+  return `<div class="resr" style="--c:${colorOf(i)}"><div class="rh"><span class="kic">${ic(KIC[k], 14)}</span><div class="tt"><span class="t">${esc(i.title)}</span><span class="tk">${esc(crumb(i))}${vsub(i) ? ' · ' + esc(vsub(i)) : ''}</span></div>
+    <span class="rmins">${x.pieces.length ? '≈ ' + hrs(x.mins) : x.units.length ? 'no time left' : 'done'}</span>
+    <span class="racts">${!x.auto ? `<button class="ib" data-act="sitauto" data-i="${i.id}" title="Reset to the suggestion" aria-label="Reset">${ic('clock', 13)}</button>` : ''}${n ? `<button class="ib" data-act="situp" data-i="${i.id}" title="Do this earlier" aria-label="Do this earlier">${ic('up', 14)}</button>` : ''}<button class="ib red" data-act="sitrm" data-i="${i.id}" aria-label="Remove">${ic('x', 14)}</button></span></div>${ctl}</div>`;
+}
+function sitModal() {
+  const z = ui.sit; z.open = z.open || {}; if (z.limit == null) z.limit = 0;
+  const L = sitLen(z), b = buildSession(L, z.res), t0 = Date.now(), t = today(), inRes = new Set(z.res.map(r => r.iid));
+  const cont = continueList().filter(i => !inRes.has(i.id));
+  const due = S.items.filter(i => i.status !== 'done' && !i.later && !inRes.has(i.id) && !openKids(i.id).length && ((i.due && i.due <= addDays(t, 1)) || (i.plan && i.plan <= t)) && !cont.some(c => c.id === i.id)).slice(0, 5);
   let clk = t0;
-  const tl = plan_.steps.map(st => { const at = clk; clk += st.mins * 6e4; const i = item(st.iid);
+  const tl = b.steps.map(st => { const at = clk; clk += st.mins * 6e4; const i = item(st.iid);
     return st.kind === 'break' ? `<div class="tl brk"><span class="tlt">${hhmm(at)}</span><span class="kic">${ic('coffee', 13)}</span><span class="grow">Break · ${st.mins} min</span></div>`
       : `<div class="tl" style="--c:${colorOf(i)}"><span class="tlt">${hhmm(at)}</span><span class="kic">${ic(KIC[st.kind], 13)}</span><div class="tt"><span class="t">${esc(i.title)}</span><span class="tk">${esc(stepText(st, i))}</span></div><span class="mins">${hrs(st.mins)}</span></div>`; }).join('');
-  const resRow = x => { const i = x.i, isT = kids(i.id).length > 0, k = isT ? 'topic' : kindOf(i);
-    return `<div class="resr" style="--c:${colorOf(i)}"><span class="kic">${ic(KIC[k], 14)}</span><div class="tt"><span class="t">${esc(i.title)}</span><span class="tk">${esc(crumb(i))} · ${isT ? `${openKids(i.id).length} units left` : progText(i) || 'not started'} · needs ${hrs(x.need)}</span>
-      ${!isT && i.pages === 0 && kindOf(i) === 'task' && /\.pdf|^file:/i.test((i.links[0] || {}).url || '') ? `<span class="tk warnc">How many pages? <input class="xs" type="number" min="1" data-sitpages="${i.id}" placeholder="pages"></span>` : ''}
-      ${!isT && i.pages ? `<span class="tk">On page <input class="xs" type="number" min="${i.p0}" max="${i.p0 + i.pages - 1}" data-sitpage="${i.id}" value="${i.p0 + (i.at || 0)}"> of ${i.p0 + i.pages - 1}</span>` : ''}
-      ${!isT && i.vid ? `<span class="tk">Start at <input class="xs" data-sitpos="${i.id}" value="${tclock(i.pos)}"> of ${tclock(i.secs)}</span>` : ''}</div>
-      <div class="alloc"><button class="ib" data-act="sitm" data-i="${i.id}" data-d="-10" aria-label="Less time">${ic('minus', 13)}</button><b>${hrs(x.a)}</b><button class="ib" data-act="sitm" data-i="${i.id}" data-d="10" aria-label="More time">${ic('plus', 13)}</button></div>
-      <button class="ib red" data-act="sitrm" data-i="${i.id}" aria-label="Remove">${ic('x', 14)}</button></div>`; };
-  const custom = ![45, 60, 90, 120, 180].includes(z.len);
-  return `<div class="mh"><div><h2>${ic('chair')} Sit down for a session</h2><p class="mute small">Add what you want to work on. You get exact targets for this sitting, and the rest carries over to the next one.</p></div><button class="ib" data-act="mclose" aria-label="Close">${ic('x')}</button></div>
-  <div class="sitlen"><span class="lbl2">Sitting for</span>${[45, 60, 90, 120, 180].map(m => `<button class="btn sm ${z.len === m ? 'on' : ''}" data-act="sitlen" data-len="${m}">${m < 60 ? m + 'm' : m / 60 + 'h'}</button>`).join('')}<input class="xs ${custom ? 'on' : ''}" type="number" min="10" step="5" data-sitlen value="${z.len}" aria-label="Minutes"><span class="mute small">min</span>
+  const LIM = [[0, 'No limit'], [60, '1h'], [90, '1.5h'], [120, '2h'], [180, '3h']], custom = !z.until && z.limit && !LIM.some(([m]) => m === z.limit);
+  const chips = cont.map(i => [i, 'continue']).concat(due.map(i => [i, 'due']));
+  return `<div class="mh"><div><h2>Plan a session</h2><p class="mute small">Tick what you will work on, then set the chapters, timestamps or pages. Where you stop is remembered for next time.</p></div><button class="ib" data-act="mclose" aria-label="Close">${ic('x')}</button></div>
+  <div class="sitlen"><div class="seg2">${LIM.map(([m, l]) => `<button class="${!z.until && !custom && (z.limit || 0) === m ? 'on' : ''}" data-act="sitlen" data-len="${m}">${l}</button>`).join('')}</div>
+    <input class="xs ${custom ? 'on' : ''}" type="number" min="10" step="5" data-sitlimit value="${custom ? z.limit : ''}" placeholder="min" aria-label="Minutes">
+    <span class="mute small">or until</span><input class="tin ${z.until ? 'on' : ''}" type="time" data-situntil value="${z.until || ''}" aria-label="Work until">
     <span class="grow"></span><select class="sm" data-set="brk" aria-label="Breaks">${BREAKS.map(([v, l]) => `<option value="${v}" ${S.settings.brk === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-  <form class="sitadd" data-form="sitadd"><input name="q" placeholder="Paste a YouTube video or playlist, a PDF or book path, or type a task" autocomplete="off" ${z.busy ? 'disabled' : ''}><button class="btn pri" ${z.busy ? 'disabled' : ''}>${z.busy ? 'Looking it up…' : 'Add'}</button></form>
-  <div class="sitopts"><span class="mute small">New things go to</span><select class="sm" data-sitpid><option value="">Inbox</option>${popts(z.pid)}</select><span class="grow"></span><select class="sm pick" data-sitpick><option value="">Or pick from your tracks…</option>${pickGroups}</select></div>
-  ${z.err ? `<div class="nudge warnbg">${ic('clock')}<span>${esc(z.err)}</span></div>` : ''}
-  ${z.hint ? `<div class="nudge">${ic('list')}<span>This video is part of a playlist.</span><button class="btn sm" data-act="sitlist">Pick videos from the playlist</button><button class="ib" data-act="sithint" aria-label="Dismiss">${ic('x', 13)}</button></div>` : ''}
-  ${cont.length || sug.length ? `<div class="chips">${cont.map(i => `<button class="chipb" data-act="sitadd" data-i="${i.id}" style="--c:${colorOf(i)}">${ic('plus', 12)} ${esc(i.title)} <span class="mute">· continue</span></button>`).join('')}${sug.map(i => `<button class="chipb" data-act="sitadd" data-i="${i.id}" style="--c:${colorOf(i)}">${ic('plus', 12)} ${esc(i.title)} <span class="mute">· planner</span></button>`).join('')}</div>` : ''}
-  ${plan_.R.length ? `<h3>Working on</h3>${plan_.R.map(resRow).join('')}
-    <h3>Plan for this sitting · ${hrs(plan_.work)} of work${plan_.total > plan_.work ? ` + ${hrs(plan_.total - plan_.work)} breaks` : ''} · ends ${hhmm(t0 + plan_.total * 6e4)}</h3><div class="tlist">${tl}</div>
-    ${plan_.left.length ? `<p class="mute small">Carries over: ${plan_.left.map(x => `${esc(x.i.title)} (${hrs(x.left)} more)`).join(', ')}.</p>` : plan_.work < z.len - 15 - (plan_.total - plan_.work) ? `<p class="mute small">That covers everything you added, with ${hrs(z.len - plan_.total)} to spare. Add more, or keep it short.</p>` : ''}
-    <div class="actions"><button class="btn ghost" data-act="mclose">Cancel</button><button class="btn acc big" data-act="sitgo">${ic('play')} Start the session</button></div>`
-    : `<div class="zero small">Add a video, playlist, book or task above.</div>`}`;
+  <div class="sitcols"><div class="sitpick">
+    <form class="sitadd" data-form="sitadd"><input name="q" placeholder="Paste a YouTube link, a playlist, a book (PDF path or link), or type a task" autocomplete="off" ${z.busy ? 'disabled' : ''}><button class="btn" ${z.busy ? 'disabled' : ''}>${z.busy ? 'Looking up…' : 'Add'}</button></form>
+    ${z.err ? `<div class="nudge warnbg">${ic('clock')}<span>${esc(z.err)}</span></div>` : ''}
+    ${z.hint ? `<div class="nudge">${ic('list')}<span>This video is part of a playlist.</span><button class="btn sm" data-act="sitlist">Pick videos from it</button><button class="ib" data-act="sithint" aria-label="Dismiss">${ic('x', 13)}</button></div>` : ''}
+    ${chips.length ? `<div class="chips">${chips.map(([i, why]) => `<button class="chipb" data-act="sitadd" data-i="${i.id}" style="--c:${colorOf(i)}">${ic('plus', 12)} ${esc(i.title)} <span class="mute">· ${why}</span></button>`).join('')}</div>` : ''}
+    <div class="pk">${pickPanel(z)}</div>
+    <div class="sitopts"><span class="mute small">Pasted things are saved to</span><select class="sm" data-sitpid><option value="">Inbox</option>${popts(z.pid)}</select></div>
+  </div><div class="sitplan">
+  ${b.R.length ? `<h3>This session</h3>${b.R.map(resCard).join('')}
+    <details class="tlbox" ${ui.tlOpen ? 'open' : ''}><summary><b>≈ ${hrs(b.work)}</b>${b.total > b.work ? ` + ${hrs(b.total - b.work)} breaks` : ''} · ${hhmm(t0)} → ${hhmm(t0 + b.total * 6e4)}<span class="mute"> · timeline</span></summary><div class="tlist">${tl}</div></details>
+    ${b.over ? `<p class="small bad">That is ${hrs(b.over)} more than your time. Trim a target or remove something.</p>` : L && b.left.length ? `<p class="mute small">Carries over to next time: ${b.left.map(x => `${esc(x.i.title)} (${hrs(x.left)})`).join(', ')}.</p>` : ''}`
+    : `<div class="zero small">${ic('list', 18)}<p>Tick what you want to work on.</p><p class="mute">Open a track, then a topic, to pick a single video or part.</p></div>`}
+  </div></div>
+  <div class="mfoot"><button class="btn ghost" data-act="free">${ic('clock', 14)} Just start a timer</button><span class="grow"></span><button class="btn ghost" data-act="mclose">Cancel</button><button class="btn acc big" data-act="sitgo" ${b.steps.length ? '' : 'disabled'}>${ic('play')} Start</button></div>`;
+}
+function setTarget(el) {
+  const i = item(el.dataset.i), r = ui.sit && ui.sit.res.find(x => x.iid === el.dataset.i); if (!i || !r) return;
+  if (el.dataset.rv) {
+    const v = parseT(el.value), e = vEnd(i); if (v == null) return toast('Use minutes:seconds, like 41:10');
+    if (el.dataset.rv === 'a') { r.a = Math.max(i.v0 || 0, Math.min(v, e - 5)); if (r.b != null && r.b <= r.a) r.b = null; }
+    else { const from = r.a != null ? r.a : vAt(i); if (v <= from) return toast('That is before where you start (' + tclock(from) + ')'); r.b = Math.min(v, e); }
+  } else if (el.dataset.rch) {
+    const v = +el.value;
+    if (el.dataset.rch === 'a') { r.a = v; if (r.b != null && r.b <= r.a) r.b = null; }
+    else { r.b = v; if ((r.a != null ? r.a : vAt(i)) >= v) { const c = chList(i).find(c => c.e === v); r.a = c ? c.s : null; } }
+  } else if (el.dataset.rb) {
+    const pg = +el.value; if (!pg) return;
+    if (el.dataset.rb === 'a') { r.a = Math.max(0, Math.min(pg - i.p0, i.pages - 1)); if (r.b != null && r.b <= r.a) r.b = null; }
+    else { const from = r.a != null ? r.a : i.at || 0, b = Math.max(1, Math.min(pg - i.p0 + 1, i.pages)); if (b <= from) return toast('That is before your first page'); r.b = b; }
+  } else r.mins = Math.max(5, Math.round(+el.value || 0));
+}
+/* chapters are fetched once per video, when you first look at it */
+const chWait = new Set();
+function ensureChapters(i) {
+  if (!i || !i.vid || Array.isArray(i.ch) || chWait.has(i.vid) || !serverMode) return;
+  chWait.add(i.vid);
+  api('/api/yt', { url: ytUrl(i.vid, 0) }).then(r => {
+    S.items.forEach(x => { if (x.vid === i.vid) { x.ch = r.chapters || []; if (!x.vt) x.vt = r.title; if (!x.secs) x.secs = r.secs; } });
+    save(); render();
+  }).catch(() => {});
+}
+// Cut a video unit at the given times. The unit keeps the first piece; the others follow it in the list.
+function splitVideo(x, cuts) {
+  const a = x.v0 || 0, e = vEnd(x), base = x.title.replace(CLIP_RE, '').split(' — ').pop();
+  const pts = [a, ...[...new Set(cuts)].filter(c => c > a && c < e).sort((p, q) => p - q), e];
+  if (pts.length < 3) return [x];
+  const pos = x.pos || 0, made = [];
+  pts.slice(0, -1).forEach((s, k) => {
+    const t = pts[k + 1], it = k === 0 ? x : mk(x.pid, x.parent, '', { vid: x.vid, vt: x.vt, secs: x.secs, ch: x.ch, links: (x.links || []).map(l => ({ ...l, id: uid() })) });
+    it.v0 = s; it.v1 = t >= x.secs ? 0 : t; it.pos = Math.min(t, Math.max(s, pos));
+    const nm = chName(x, s, t); it.title = (nm || base) + clipSuffix(it);
+    if (pos >= t) { it.status = 'done'; it.doneOn = it.doneOn || today(); } else if (it.status === 'done') { it.status = 'todo'; it.doneOn = ''; }
+    made.push(it);
+  });
+  S.items.splice(S.items.indexOf(x) + 1, 0, ...made.slice(1));
+  return made;
+}
+function chapterBlock(i) {
+  ensureChapters(i);
+  const part = `<form class="nextp" data-form="vpart" data-i="${i.id}"><span class="mute small">New task from</span><input name="a" placeholder="${tclock(vAt(i))}" aria-label="From"><span class="mute small">to</span><input name="b" placeholder="${tclock(vEnd(i))}" aria-label="To"><button class="btn sm">Add</button></form>`;
+  if (!Array.isArray(i.ch)) return (serverMode ? '<p class="mute small">Looking for chapters…</p>' : '') + part;
+  const cl = chList(i), sel = ui.chk && ui.chk.id === i.id ? ui.chk.set : {}, n = Object.values(sel).filter(Boolean).length;
+  if (!cl.length) return `<p class="mute small">No chapters on this video. Pick the timestamps you want and it becomes its own task:</p>${part}`;
+  return `<div class="sech chh"><span class="sub3">Chapters · ${cl.length}</span><button class="linkbtn small" data-act="chsplit" data-i="${i.id}">One task per chapter</button></div>
+  <div class="chl">${cl.map((c, k) => `<label class="chr ${c.e <= vAt(i) ? 'done' : ''}"><input type="checkbox" data-chk="${k}" data-i="${i.id}" ${sel[k] ? 'checked' : ''}><span class="yn">${tclock(c.s)}</span><span class="grow">${esc(c.title)}</span><span class="mute">${tclock(c.e - c.s)}</span><a class="lki" href="${esc(ytUrl(i.vid, c.s))}" target="_blank" rel="noopener noreferrer" title="Open at ${tclock(c.s)}">${ic('play', 10)}</a></label>`).join('')}</div>
+  ${n ? `<button class="btn sm pri" data-act="chrange" data-i="${i.id}">Make one task from the ${n} ticked ${n === 1 ? 'chapter' : 'chapters'}</button>` : ''}${part}`;
+}
+function bookHref(i, page) {
+  const par = i.parent && item(i.parent), all = [...linksOf(i), ...(par ? linksOf(par) : [])];
+  const l = all.find(x => /\.pdf($|[?#])/i.test(x.url)) || all[0]; if (!l) return null;
+  if (/^file:/i.test(l.url) && /\.pdf$/i.test(l.url) && serverMode) return '/pdf?u=' + encodeURIComponent(l.url) + '#page=' + page;
+  if (/^https?:/i.test(l.url) && /\.pdf($|\?)/i.test(l.url)) return l.url.replace(/#.*$/, '') + '#page=' + page;
+  return l.url;
+}
+async function makeVideo(pid, parent, yt, rest) {
+  const known = S.items.find(i => i.vid === yt.v && i.secs && i.vt);
+  const info = known ? { title: known.vt, secs: known.secs, chapters: known.ch } : await api('/api/yt', { url: ytUrl(yt.v, 0, yt.list) });
+  const rg = parseRange(rest), label = rg ? cleanRange(rest) : String(rest || '').replace(/\s+/g, ' ').trim();
+  const last = S.items.filter(i => i.vid === yt.v && isClip(i)).reduce((m, i) => Math.max(m, vEnd(i)), 0);
+  let a = 0, b = 0, pos = 0;
+  if (rg && rg.a != null) a = rg.a; else if (last && last < info.secs) a = last; else pos = yt.t || 0;
+  if (rg && rg.b != null) b = rg.b;
+  a = Math.max(0, Math.min(a, info.secs - 1)); if (b && (b <= a || b >= info.secs)) b = 0;
+  const i = mk(pid, parent, '', { vid: yt.v, vt: info.title, secs: info.secs, ch: info.chapters, v0: a, v1: b, pos: Math.max(a, Math.min(pos, info.secs)), links: [{ id: uid(), title: '', url: ytUrl(yt.v, 0, yt.list) }] });
+  i.title = (label || info.title) + clipSuffix(i);
+  S.items.push(i); return i;
+}
+const bookLine = l => { const s = l.trim().replace(/^"|"$/g, ''); return /^[a-z]:[\\/]/i.test(s) || /^file:/i.test(s) || /^https?:\S+\.pdf(\?\S*)?$/i.test(s) ? s : null; };
+async function makeBook(pid, parent, raw) {
+  const url = normUrl(raw); let info = { pages: 0, title: '' };
+  if (/^file:/i.test(url)) info = await api('/api/pdf', { url });
+  const i = mk(pid, parent, info.title || prettyUrl(url).replace(/\.pdf$/i, ''), { pages: info.pages || 0, p0: 1, links: [{ id: uid(), title: '', url }] });
+  S.items.push(i); return i;
+}
+async function addUnits(pid, parent, lines) {
+  let n = 0, err = '';
+  for (const line of lines) {
+    const u = (line.match(urlRe()) || []).map(normUrl).find(x => ytParse(x) && ytParse(x).v), bk = !u && bookLine(line);
+    if (u) { try { await makeVideo(pid, parent, ytParse(u), line.replace(urlRe(), ' ')); n++; continue; } catch (e) { err = e.message; } }
+    if (bk) { try { const b = await makeBook(pid, parent, bk); if (!b.pages) err = 'Could not count the pages of ' + b.title + '. Open it and set Number of pages.'; n++; continue; } catch (e) { err = e.message; } }
+    const { title, links } = parseCapture(line); if (title) { S.items.push(mk(pid, parent, title, { links })); n++; }
+  }
+  const par = parent && item(parent); if (par && par.status === 'done') { par.status = 'todo'; par.doneOn = ''; }
+  save(); render(); toast(err ? err : n === 1 ? 'Added' : n + ' added');
 }
 async function sitAdd(q) {
   const z = ui.sit; q = String(q || '').trim(); if (!q) return;
   z.err = ''; z.hint = null;
-  const pid = z.pid || null, addRes = i => { if (!z.res.some(r => r.iid === i.id)) z.res.push({ iid: i.id, lock: null }); };
-  const yt = ytParse(q);
+  const pid = z.pid || null, addRes = i => { if (!z.res.some(r => r.iid === i.id)) z.res.push({ iid: i.id }); };
+  const urls = (q.match(urlRe()) || []).map(normUrl), yu = urls.find(u => ytParse(u)), yt = yu && ytParse(yu), bk = !yt && bookLine(q);
   try {
-    if (yt && yt.list && !yt.v) { openWizardYT(pid, q, 'sit'); render(); await wzLoad(); return; }
+    if (yt && yt.list && !yt.v) { openWizardYT(pid, yu, 'sit'); render(); await wzLoad(); return; }
     if (yt && yt.v) {
       z.busy = true; render();
-      const ex = S.items.find(i => i.vid === yt.v);
-      if (ex) { addRes(ex); if (ex.status === 'done') toast('You already finished this one'); }
-      else {
-        const r = await api('/api/yt', { url: q });
-        const i = mk(pid, null, r.title, { vid: r.id, secs: r.secs, pos: Math.min(yt.t || 0, r.secs), links: [{ id: uid(), title: '', url: ytUrl(r.id, 0, r.list) }] });
-        S.items.push(i); addRes(i); save();
-        if (r.list) z.hint = { url: q };
-      }
-    } else if (isFileLike(q) || /^[a-z]:\\/i.test(q)) {
-      const url = normUrl(q.replace(/^"|"$/g, ''));
-      const ex = S.items.find(i => (i.links || []).some(l => l.url === url) && !kids(i.id).length);
+      const rest = q.replace(urlRe(), ' '), ex = !parseRange(rest) && S.items.find(i => i.vid === yt.v && i.status !== 'done' && !openKids(i.id).length);
       if (ex) addRes(ex);
-      else {
-        z.busy = true; render();
-        let info = { pages: 0, title: '' };
-        if (/^file:/i.test(url)) info = await api('/api/pdf', { url });
-        const i = mk(pid, null, info.title || prettyUrl(url).replace(/\.pdf$/i, ''), { pages: info.pages || 0, p0: 1, links: [{ id: uid(), title: '', url }] });
-        S.items.push(i); addRes(i); save();
-        if (!info.pages) z.err = 'Could not count the pages. Enter how many pages it has below.';
-      }
+      else { const i = await makeVideo(pid, null, yt, rest); addRes(i); if (yt.list) z.hint = { url: yu }; save(); }
+    } else if (bk) {
+      const url = normUrl(bk), ex = S.items.find(i => (i.links || []).some(l => l.url === url) && !kids(i.id).length && i.status !== 'done');
+      if (ex) addRes(ex);
+      else { z.busy = true; render(); const i = await makeBook(pid, null, bk); addRes(i); save(); if (!i.pages) z.err = 'Could not count the pages. Enter how many pages it has on the right.'; }
     } else {
       const { title, links } = parseCapture(q), m = title.match(/\b(\d+)\s*(?:m|min|mins|minutes)\b/i);
       const i = mk(pid, null, title.replace(m ? m[0] : '', '').trim() || title, { links, est: m ? +m[1] : 30 });
@@ -741,80 +917,107 @@ async function sitAdd(q) {
   finally { z.busy = false; render(); const n = $('.sitadd input'); if (n) n.focus(); }
 }
 function startSession(len, res) {
-  const b = buildSession(len, res); if (!b.steps.length) return toast('Nothing to plan. Add something first');
-  S.session = { id: uid(), t0: Date.now(), date: today(), len, steps: b.steps, cur: 0, st: Date.now() };
+  const b = buildSession(len, res); if (!b.steps.length) return toast('Nothing to do yet. Tick something, or set what to cover');
+  const now = Date.now();
+  S.session = { id: uid(), t0: now, started: now, date: today(), len, steps: b.steps, cur: 0, st: now, paused: null };
   b.steps.forEach(st => { const i = item(st.iid); if (i && i.status === 'todo') i.status = 'doing'; });
-  S.settings.sit = len; ui.modal = null; ui.sit = null; ui.run = true; ui.stop = false; ui.sum = null; ensureAudio(); save();
+  ui.modal = null; ui.sit = null; ui.run = true; ui.stop = false; ui.sum = null; ensureAudio(); save();
+}
+function startFree(iid) {
+  if (S.session) { ui.run = true; return; }
+  const now = Date.now();
+  S.session = { id: uid(), t0: now, started: now, date: today(), len: 0, free: true, steps: [{ kind: 'free', iid: iid || '', mins: 0, st: 'todo' }], cur: 0, st: now, paused: null };
+  ui.modal = null; ui.sit = null; ui.run = true; ui.stop = false; ui.sum = null; ensureAudio(); save();
 }
 function quickSession(i) {
   if (S.session) { ui.run = true; return toast('A session is already running'); }
-  const need = topicNeed(i), len = Math.max(15, Math.min(Math.round(need), S.settings.focus || 50));
-  startSession(len, [{ iid: i.id, lock: null }]);
+  startSession(0, [{ iid: i.id }]);
 }
+function unpause(s) { if (s && s.paused) { const d = Date.now() - s.paused; s.st += d; s.t0 += d; s.paused = null; } }
+function togglePause() { const s = S.session; if (!s) return; if (s.paused) unpause(s); else s.paused = Date.now(); save(); }
+function switchFree(iid) { const s = S.session; if (!s || !s.free) return; const st = s.steps[s.cur]; if (st && st.iid === iid) return; if (st) closeStep('done'); s.steps.push({ kind: 'free', iid, mins: 0, st: 'todo' }); s.cur = s.steps.length - 1; }
 function closeStep(status) {
   const s = S.session, st = s && s.steps[s.cur]; if (!st) return;
+  unpause(s);
   const m = Math.round((Date.now() - s.st) / 6e4);
-  if (st.kind !== 'break') { const i = item(st.iid); if (i && m >= 1) S.logs.push({ id: uid(), iid: i.id, pid: i.pid, mins: m, date: today(), note: '' }); }
+  if (st.kind !== 'break' && m >= 1) { const i = item(st.iid); if (i) S.logs.push({ id: uid(), iid: i.id, pid: i.pid, mins: m, date: today(), note: '' }); else if (st.kind === 'free') S.logs.push({ id: uid(), iid: null, pid: null, mins: m, date: today(), note: 'Study session' }); }
   st.actual = m; st.st = status; s.cur++; s.st = Date.now(); ui.stop = false;
   while (s.steps[s.cur] && s.steps[s.cur].st !== 'todo') s.cur++;
-  // drop a break if nothing but breaks remain
   if (s.steps.slice(s.cur).every(x => x.kind === 'break')) s.steps.slice(s.cur).forEach(x => { x.st = 'skip'; });
 }
+// after you say where you stopped, later steps of the same thing start from there
 function retarget() {
   const s = S.session, cur = {};
   s.steps.forEach((x, k) => {
-    if (k < s.cur || x.kind === 'break' || x.st !== 'todo') return;
+    if (k < s.cur || x.kind === 'break' || x.kind === 'free' || x.st !== 'todo') return;
     const i = item(x.iid); if (!i || i.status === 'done') { x.st = 'skip'; return; }
-    const from = cur[i.id] != null ? cur[i.id] : posOf(i); x.from = from; x.to = advance(i, from, x.mins); cur[i.id] = x.to;
-    if (x.to != null && x.from >= (i.vid ? i.secs : i.pages)) x.st = 'skip';
+    if (x.kind === 'task') return;
+    x.from = cur[i.id] != null ? cur[i.id] : posOf(i); cur[i.id] = x.to;
+    if (x.from >= x.to) { x.st = 'skip'; return; }
+    x.mins = Math.max(1, Math.round(x.kind === 'video' ? vMins(x.to - x.from) : (x.to - x.from) * mppOf(i)));
   });
   while (s.steps[s.cur] && s.steps[s.cur].st !== 'todo') s.cur++;
 }
 function endSession() {
   const s = S.session; if (!s) return;
-  if (s.steps[s.cur]) closeStep('skip');
-  const done = s.steps.filter(x => x.kind !== 'break' && x.st === 'done').map(x => { const i = item(x.iid); return { iid: x.iid, title: i ? i.title : '', text: i ? stepText({ ...x, to: x.reached != null ? x.reached : x.to }, i) : '' }; });
-  const rec = { id: s.id, date: s.date, t0: s.t0, mins: Math.round((Date.now() - s.t0) / 6e4), done, items: [...new Set(s.steps.filter(x => x.iid).map(x => x.iid))] };
+  if (s.steps[s.cur]) closeStep(s.free ? 'done' : 'skip');
+  const done = s.steps.filter(x => x.kind !== 'break' && x.st === 'done' && (x.kind !== 'free' || x.actual >= 1)).map(x => { const i = item(x.iid); return { iid: x.iid || '', title: i ? i.title : 'Study session', text: x.kind === 'free' ? hrs(x.actual) + ' studied' : i ? stepText({ ...x, to: x.reached != null ? x.reached : x.to }, i) : '' }; });
+  const rec = { id: s.id, date: s.date, t0: s.started || s.t0, mins: Math.round((Date.now() - s.t0) / 6e4), done, items: [...new Set(s.steps.filter(x => x.iid).map(x => x.iid))] };
   S.sessions = [...(S.sessions || []), rec].slice(-300); S.session = null; ui.sum = rec.id; ui.run = true; ui.stop = false;
-  S.items.forEach(i => { if (i.status === 'doing' && rec.items.includes(i.id) && !(i.vid && i.pos) && !(i.pages && i.at)) i.status = 'todo'; });
+  S.items.forEach(i => { if (i.status === 'doing' && rec.items.includes(i.id) && !vStarted(i) && !(i.pages && i.at)) i.status = 'todo'; });
 }
 function runnerView() {
   if (ui.sum) return summaryView();
   const s = S.session; if (!s) return '';
   const st = s.steps[s.cur], i = st && st.iid && item(st.iid), par = i && i.parent && item(i.parent), p = i && proj(i.pid);
+  const pause = `<button class="btn big ${s.paused ? 'acc' : ''}" data-act="spause" title="Pause or resume (Space)">${ic(s.paused ? 'play' : 'pause', 16)} ${s.paused ? 'Resume' : 'Pause'}</button>`;
+  const park = `<form class="park" data-form="park"><input name="title" placeholder="Something popped into your head? Park it here. It goes to your Inbox." autocomplete="off" required><button class="btn sm">Park</button></form>`;
   let clk = s.st;
-  const list = s.steps.map((x, k) => { const it = x.iid && item(x.iid); let at = ''; if (k >= s.cur && x.st === 'todo') { at = hhmm(clk); clk += x.mins * 6e4; }
-    return `<div class="tl ${x.kind === 'break' ? 'brk' : ''} ${k === s.cur ? 'now' : ''} ${x.st}" style="--c:${it ? colorOf(it) : 'var(--mute)'}"><span class="tlt">${x.st === 'done' ? ic('check', 13) : x.st === 'skip' ? '–' : at}</span><span class="kic">${ic(KIC[x.kind], 13)}</span><div class="tt"><span class="t">${x.kind === 'break' ? 'Break' : esc(it ? it.title : '')}</span><span class="tk">${x.kind === 'break' ? x.mins + ' min' : esc(stepText(x, it))}</span></div></div>`; }).join('');
+  const list = s.steps.filter(x => !(x.kind === 'free' && x.st === 'done' && !x.actual)).map(x => { const k = s.steps.indexOf(x), it = x.iid && item(x.iid); let at = ''; if (k >= s.cur && x.st === 'todo') { at = hhmm(clk); clk += x.mins * 6e4; }
+    return `<div class="tl ${x.kind === 'break' ? 'brk' : ''} ${k === s.cur ? 'now' : ''} ${x.st}" style="--c:${it ? colorOf(it) : 'var(--mute)'}"><span class="tlt">${x.st === 'done' ? ic('check', 13) : x.st === 'skip' ? '–' : at}</span><span class="kic">${ic(x.kind === 'free' ? 'clock' : KIC[x.kind], 13)}</span><div class="tt"><span class="t">${x.kind === 'break' ? 'Break' : esc(it ? it.title : 'Studying')}</span><span class="tk">${x.kind === 'break' ? x.mins + ' min' : esc(stepText(x, it))}</span></div></div>`; }).join('');
   const C = 2 * Math.PI * 110, rang = st && st.rang;
   let center;
-  if (!st) center = `<div class="sdone"><div class="bigcheck">${ic('check', 38)}</div><h1>Plan complete</h1><p class="mute">You got through everything planned for this sitting.</p><div class="actions center"><button class="btn pri big" data-act="send">Finish the session</button></div></div>`;
+  if (s.free) {
+    const leaves = S.items.filter(x => x.status !== 'done' && !x.later && !openKids(x.id).length);
+    const opts = [[null, 'Inbox'], ...ordered().map(({ p: q }) => [q.id, ppath(q)])].map(([id, n]) => { const l = leaves.filter(x => (x.pid || null) === id); return l.length ? `<optgroup label="${esc(n)}">${l.slice(0, 200).map(x => `<option value="${x.id}" ${st && st.iid === x.id ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</optgroup>` : ''; }).join('');
+    center = `<div class="smain"><div class="eyebrow">${ic('clock', 14)} Study session · no time limit</div><h1 class="ftitle">${i ? esc(i.title) : 'Studying'}</h1>
+      <label class="freesel"><span class="mute small">Working on</span><select data-freeiid><option value="">Nothing in particular</option>${opts}</select></label>
+      ${ring(C, true)}
+      <div class="actions center">${i && i.vid ? `<a class="btn acc big" href="${esc(ytUrl(i.vid, vAt(i)))}" target="_blank" rel="noopener noreferrer">${ic('video')} Open at ${tclock(vAt(i))}</a>` : ''}${pause}<button class="btn big" data-act="send">${ic('stop')} End session</button></div>${park}</div>`;
+  } else if (!st) center = `<div class="sdone"><div class="bigcheck">${ic('check', 38)}</div><h1>Plan complete</h1><p class="mute">You got through everything planned for this session.</p><div class="actions center"><button class="btn pri big" data-act="send">Finish the session</button></div></div>`;
   else if (st.kind === 'break') center = `<div class="smain"><div class="eyebrow">${ic('coffee', 14)} Break</div><h1 class="ftitle">Stand up. Water. Eyes off the screen.</h1>
-    ${ring(C)}<div class="actions center"><button class="btn acc big" data-act="snext">${ic('skip')} Back to work</button></div></div>`;
+    ${ring(C)}<div class="actions center">${pause}<button class="btn acc big" data-act="snext">${ic('skip')} Back to work</button></div></div>`;
   else {
-    const open = st.kind === 'video' ? `<a class="btn acc big" href="${esc(ytUrl(i.vid, st.from))}" target="_blank" rel="noopener noreferrer">${ic('video')} Open video at ${tclock(st.from)}</a>` : linksOf(i)[0] ? `<a class="btn acc big" href="${esc(linksOf(i)[0].url)}" target="_blank" rel="noopener noreferrer">${ic(st.kind === 'book' ? 'book' : 'link')} Open ${st.kind === 'book' ? 'the book' : 'link'}</a>` : '';
-    const stopForm = ui.stop ? (st.kind === 'video' ? `<form class="stopf" data-form="stopat"><label>Where did you stop? <input name="v" value="${tclock(st.to)}" autofocus> of ${tclock(i.secs)}</label><button class="btn pri">Save</button><button type="button" class="btn" data-act="sfin">Finished the video</button></form>`
-      : st.kind === 'book' ? `<form class="stopf" data-form="stopat"><label>Last page you read <input name="v" type="number" value="${i.p0 + st.to - 1}" autofocus> of ${i.p0 + i.pages - 1}</label><button class="btn pri">Save</button><button type="button" class="btn" data-act="sfin">Finished it</button></form>`
-      : `<div class="stopf"><span>Did you finish “${esc(i.title)}”?</span><button class="btn pri" data-act="sfin">Yes, done</button><button class="btn" data-act="snot">Not yet</button></div>`) : '';
-    center = `<div class="smain"><div class="eyebrow">${esc(p ? p.name : 'Inbox')}${par ? ' · ' + esc(par.title) : ''}</div><h1 class="ftitle">${esc(i.title)}</h1>
+    const bh = st.kind === 'book' ? bookHref(i, i.p0 + st.from) : null;
+    const open = st.kind === 'video' ? `<a class="btn acc big" href="${esc(ytUrl(i.vid, st.from))}" target="_blank" rel="noopener noreferrer">${ic('video')} Open at ${tclock(st.from)}</a>`
+      : bh ? `<a class="btn acc big" href="${esc(bh)}" target="_blank" rel="noopener noreferrer">${ic('book')} Open the book at p. ${i.p0 + st.from}</a>`
+      : linksOf(i)[0] ? `<a class="btn acc big" href="${esc(linksOf(i)[0].url)}" target="_blank" rel="noopener noreferrer">${ic('link')} Open link</a>` : '';
+    const chs = st.kind === 'video' ? chList(i).filter(c => c.e > st.from && c.s < st.to) : [];
+    const ends = st.kind === 'video' ? chList(i).filter(c => c.e > st.from).slice(0, 8) : [];
+    const stopForm = !ui.stop ? '' : st.kind === 'video' ? `<form class="stopf" data-form="stopat"><label>Where did you stop? <input name="v" value="${tclock(st.to)}" autofocus> <span class="mute">of ${tclock(vEnd(i))}</span></label><button class="btn pri">Save</button><button type="button" class="btn" data-act="sfin">Finished it</button>${ends.length ? `<div class="chq"><span class="mute small">End of chapter:</span>${ends.map(c => `<button type="button" class="chipb" data-act="setstop" data-v="${tclock(c.e)}">${esc(c.title)} · ${tclock(c.e)}</button>`).join('')}</div>` : ''}</form>`
+      : st.kind === 'book' ? `<form class="stopf" data-form="stopat"><label>Last page you read <input name="v" type="number" value="${i.p0 + st.to - 1}" autofocus> <span class="mute">of ${i.p0 + i.pages - 1}</span></label><button class="btn pri">Save</button><button type="button" class="btn" data-act="sfin">Finished it</button></form>`
+      : `<div class="stopf"><span>Did you finish “${esc(i.title)}”?</span><button class="btn pri" data-act="sfin">Yes, done</button><button class="btn" data-act="snot">Not yet</button></div>`;
+    center = `<div class="smain"><div class="eyebrow">${esc(p ? p.name : 'Inbox')}${par ? ' · ' + esc(par.title) : ''}${vsub(i) ? ' · ' + esc(vsub(i)) : ''}</div><h1 class="ftitle">${esc(i.title.replace(CLIP_RE, ''))}</h1>
       <div class="target">${ic(KIC[st.kind], 16)} ${esc(stepText(st, i))}</div>
       ${ring(C)}
-      ${stopForm || `<div class="actions center">${open}<button class="btn big" data-act="sstop">${ic('check')} Done with this step</button></div>`}
-      <div class="actions center small"><button class="btn sm ghost" data-act="sskip">${ic('skip', 13)} Skip step</button></div>
-      <form class="park" data-form="park"><input name="title" placeholder="Something popped into your head? Park it here. It goes to your Inbox." autocomplete="off" required><button class="btn sm">Park</button></form></div>`;
+      ${chs.length > 1 ? `<div class="chlist">${chs.map(c => `<a href="${esc(ytUrl(i.vid, Math.max(c.s, st.from)))}" target="_blank" rel="noopener noreferrer"><span>${tclock(c.s)}</span>${esc(c.title)}</a>`).join('')}</div>` : ''}
+      ${stopForm || `<div class="actions center">${open}${pause}<button class="btn big" data-act="sstop">${ic('check')} Done with this step</button></div>`}
+      <div class="actions center small"><button class="btn sm ghost" data-act="sskip">${ic('skip', 13)} Skip step</button></div>${park}</div>`;
   }
+  const lk = i ? [...linksOf(i), ...(par ? linksOf(par) : [])] : [];
   const side = i ? `<h3>Notes</h3><textarea class="notes" data-f="notes" data-i="${i.id}" placeholder="Key ideas, questions, where you got stuck…">${esc(i.notes)}</textarea>
-    ${[...linksOf(i), ...(par ? linksOf(par) : [])].length ? `<h3>Links</h3><div class="flinks">${[...linksOf(i), ...(par ? linksOf(par) : [])].map(linkChip).join('')}</div>` : ''}
+    ${lk.length ? `<h3>Links</h3><div class="flinks">${lk.map(linkChip).join('')}</div>` : ''}
     ${p && linksOf(p).length ? `<details><summary>${esc(p.name)} resources (${linksOf(p).length})</summary><div class="flinks">${linksOf(p).map(linkChip).join('')}</div></details>` : ''}` : '';
-  return `<div id="focus" class="${rang ? 'rang' : ''}" style="--c:${i ? colorOf(i) : 'var(--acc)'}">
-  <div class="fbar"><span class="crumb">${ic('chair', 14)} Session · started ${hhmm(s.t0)} · <span class="tot"></span> in</span><span class="seg"><button class="btn sm ghost" data-act="smin">${ic('down', 14)} Minimise <kbd>Esc</kbd></button><button class="btn sm" data-act="send">End session</button></span></div>
-  <div class="sgrid"><aside class="ssteps"><h3>This sitting</h3>${list}</aside>${center}<aside class="fside">${side}</aside></div></div>`;
+  return `<div id="focus" class="${rang ? 'rang' : ''} ${s.paused ? 'paused' : ''}" style="--c:${i ? colorOf(i) : 'var(--acc)'}">
+  <div class="fbar"><span class="crumb">${ic('chair', 14)} ${s.free ? 'Study session' : 'Session'} · started ${hhmm(s.started || s.t0)} · <span class="tot"></span> studied${s.paused ? ' · <b class="warnc">paused</b>' : ''}</span><span class="seg"><button class="btn sm ghost" data-act="smin">${ic('down', 14)} Minimise <kbd>Esc</kbd></button><button class="btn sm" data-act="send">End session</button></span></div>
+  <div class="sgrid"><aside class="ssteps"><h3>${s.free ? 'This session' : 'The plan'}</h3>${list}</aside>${center}<aside class="fside">${side}</aside></div></div>`;
 }
-const ring = C => `<div class="ring"><svg viewBox="0 0 240 240"><circle cx="120" cy="120" r="110" class="rbg"/><circle id="ring" cx="120" cy="120" r="110" class="rfg" stroke-dasharray="${C}" stroke-dashoffset="${C}"/></svg><div class="rtxt"><span class="tm big"></span><span class="rsub">left in this step</span></div></div>`;
+const ring = (C, up) => `<div class="ring"><svg viewBox="0 0 240 240"><circle cx="120" cy="120" r="110" class="rbg"/><circle id="ring" cx="120" cy="120" r="110" class="rfg" stroke-dasharray="${C}" stroke-dashoffset="${C}"/></svg><div class="rtxt"><span class="tm big"></span><span class="rsub">${S.session && S.session.paused ? 'paused' : up ? 'studied' : 'left in this step'}</span></div></div>`;
 function summaryView() {
   const r = (S.sessions || []).find(x => x.id === ui.sum); if (!r) { ui.sum = null; ui.run = false; return ''; }
   const items = r.items.map(item).filter(Boolean), nx = items.filter(i => i.status !== 'done');
   return `<div id="focus" style="--c:var(--ok)"><div class="fbar"><span class="crumb">${ic('chair', 14)} Session finished</span><button class="ib" data-act="sclose" aria-label="Close">${ic('x')}</button></div>
-  <div class="fdone"><div class="bigcheck">${ic('check', 38)}</div><h1>${r.mins >= 5 ? hrs(r.mins) + " well spent" : "Session finished"}</h1>
+  <div class="fdone"><div class="bigcheck">${ic('check', 38)}</div><h1>${r.mins >= 5 ? hrs(r.mins) + ' well spent' : 'Session finished'}</h1>
   ${r.done.length ? `<div class="sumlist">${r.done.map(d => `<div>${ic('check', 13)} <b>${esc(d.title)}</b> <span class="mute">${esc(d.text)}</span></div>`).join('')}</div>` : '<p class="mute">No steps were marked done this time.</p>'}
   ${nx.length ? `<p class="mute">Next time you pick up: ${nx.map(i => `<b>${esc(i.title)}</b>${progText(i) ? ' at ' + esc(progText(i)) : ''}`).join(', ')}.</p>` : ''}
   <div class="actions center"><button class="btn pri big" data-act="sclose">Done</button></div></div></div>`;
@@ -853,7 +1056,8 @@ function wzUnits(w) {
   const unit = +w.unit || 45, mpp = +w.mpp || 2.5;
   if (w.mode === 'yt') {
     const pl = w.ylist ? w.ylist.videos.filter(v => w.ysel[v.id]) : [];
-    return [...pl, ...(w.yvideos || [])].map(v => ({ title: v.title, mins: v.secs ? Math.max(1, Math.round(vMins(v.secs))) : unit, vid: v.id, secs: v.secs, links: [{ id: uid(), title: '', url: ytUrl(v.id, 0, w.ylist && pl.includes(v) ? w.ylist.list : '') }] }));
+    return [...pl, ...(w.yvideos || [])].map(v => { const a = v.v0 || 0, b = v.v1 || 0, clip = a > 0 || (b && b < v.secs);
+      return { title: (v.label || v.title) + (clip ? ` (${tclock(a)} → ${b ? tclock(b) : 'end'})` : ''), mins: v.secs ? Math.max(1, Math.round(vMins((b || v.secs) - a))) : unit, vid: v.id, vt: v.title, ch: v.chapters, secs: v.secs, v0: a, v1: b, links: [{ id: uid(), title: '', url: ytUrl(v.id, 0, w.ylist && pl.includes(v) ? w.ylist.list : '') }] }; });
   }
   if (w.mode === 'num') { const a = Math.max(0, +w.from || 1), b = Math.min(+w.to || 0, a + 499), out = []; for (let n = a; n <= b; n++) out.push({ title: `${w.prefix || 'Part'} ${n}`, mins: unit, links: [] }); return out; }
   if (w.mode === 'book') {
@@ -867,7 +1071,7 @@ const topicsOf = pid => S.items.filter(i => i.pid === pid && !i.parent);
 function wzDefaults(tid, topic) {
   const p = proj(tid), kind = p ? p.kind : 'playlist';
   return { tid: p ? p.id : 'new', name: '', kind, mode: kind === 'book' ? 'book' : 'yt', prefix: (KINDS[kind] || KINDS.other)[1], from: 1, to: 20, list: '', unit: p ? p.unit : 45, end: p ? p.end : '', weight: p ? p.weight : 2,
-    topic: topic || '', group: '', chapters: 12, pages: 0, mpp: p ? p.mpp || 2.5 : 2.5, yurl: '', ylist: null, ysel: {}, yfrom: 1, yto: 1, yvids: '', yvideos: [], busy: false, err: '', ret: null };
+    topic: topic || '', group: '', chapters: 12, pages: 0, mpp: p ? p.mpp || 2.5 : 2.5, yurl: '', ylist: null, ysel: {}, yfrom: 1, yto: 1, yvids: '', yvideos: [], busy: false, err: '', ret: null, burl: '' };
 }
 function openWizardYT(pid, url, ret) {
   ui.wz = wzDefaults(pid || (proj(S.settings.lastPid) ? S.settings.lastPid : null)); ui.wz.mode = 'yt'; ui.wz.yurl = url; ui.wz.ret = ret; ui.modal = 'wizard';
@@ -885,10 +1089,28 @@ async function wzLoad() {
   } catch (e) { w.err = e.message; }
   w.busy = false; render();
 }
+async function wzBook() {
+  const w = ui.wz, raw = String(w.burl || '').trim().replace(/^"|"$/g, ''); if (!raw) return;
+  const url = normUrl(raw); w.burl = url; w.err = '';
+  if (!/^file:/i.test(url)) { w.err = 'Link saved. Pages can only be counted for books on this computer, so enter the total pages below.'; return render(); }
+  w.busy = true; render();
+  try { const r = await api('/api/pdf', { url }); if (r.pages) w.pages = r.pages; if (!w.topic && !w.group) w.group = r.title; if (!r.pages) w.err = 'Could not count the pages. Enter the total below.'; } catch (e) { w.err = e.message; }
+  w.busy = false; render();
+}
 async function wzLoadVideos() {
-  const w = ui.wz, urls = (w.yvids || '').split(/\s+/).filter(x => ytParse(x) && ytParse(x).v); if (!urls.length) { w.err = 'Paste YouTube video links, one per line.'; return render(); }
+  const w = ui.wz, lines = (w.yvids || '').split(/\n/).map(l => l.trim()).filter(Boolean);
+  const todo = lines.map(l => { const u = (l.match(urlRe()) || []).map(normUrl).find(x => ytParse(x) && ytParse(x).v); return u && { u, rest: l.replace(urlRe(), ' ') }; }).filter(Boolean);
+  if (!todo.length) { w.err = 'Paste YouTube video links, one per line.'; return render(); }
   w.busy = true; w.err = ''; render();
-  for (const u of urls) { try { const r = await api('/api/yt', { url: u }); if (!w.yvideos.some(v => v.id === r.id)) w.yvideos.push(r); } catch (e) { w.err = e.message; } }
+  for (const { u, rest } of todo) {
+    try {
+      const r = await api('/api/yt', { url: u }), rg = parseRange(rest) || {};
+      const last = Math.max(0, ...S.items.filter(i => i.vid === r.id && isClip(i)).map(vEnd), ...w.yvideos.filter(v => v.id === r.id).map(v => v.v1 || v.secs));
+      let a = rg.a != null ? rg.a : last < r.secs ? last : 0, b = rg.b || 0;
+      if (a >= r.secs) a = 0; if (b && (b <= a || b >= r.secs)) b = 0;
+      w.yvideos.push({ ...r, v0: a, v1: b, label: rg.a != null || rg.b != null ? cleanRange(rest) : rest.replace(/\s+/g, ' ').trim() });
+    } catch (e) { w.err = e.message; }
+  }
   w.yvids = ''; w.busy = false; render();
 }
 function wzPreview() {
@@ -897,7 +1119,7 @@ function wzPreview() {
   const tid = w.tid === 'new' ? '__new' : w.tid, base = proj(tid);
   const tp = { ...(base || { id: tid, name: w.name || 'New track', color: COLORS[S.projects.length % COLORS.length], parent: null, chunk: 90, paused: false }), kind: w.kind, weight: +w.weight || 2, unit: +w.unit || 45, mpp: +w.mpp || 2.5, end: w.end || '' };
   const projects = [...S.projects.filter(p => p.id !== tid), tp], grp = !w.topic && w.group ? mk(tid, null, w.group, { id: '__g' }) : null, par = w.topic || (grp ? '__g' : null);
-  const fake = units.map((u, n) => mk(tid, par, u.title, { id: '__u' + n, est: u.vid || u.pages ? 0 : u.mins, vid: u.vid || '', secs: u.secs || 0, pages: u.pages || 0 }));
+  const fake = units.map((u, n) => mk(tid, par, u.title, { id: '__u' + n, est: u.vid || u.pages ? 0 : u.mins, vid: u.vid || '', secs: u.secs || 0, v0: u.v0 || 0, v1: u.v1 || 0, pos: u.v0 || 0, pages: u.pages || 0 }));
   const pl = plan({ items: [...S.items, ...(grp ? [grp] : []), ...fake], projects, horizon: 730 });
   const done = fake.every(f => pl.itemEnd[f.id]), fin = done ? fake.reduce((m, f) => pl.itemEnd[f.id] > m ? pl.itemEnd[f.id] : m, '') : null;
   let need = '';
@@ -921,10 +1143,11 @@ function wizardModal() {
       <div class="seg"><span class="mute small">Videos</span><input class="xs" type="number" min="1" max="${L.videos.length}" data-wz="yfrom" value="${w.yfrom}"><span class="mute small">to</span><input class="xs" type="number" min="1" max="${L.videos.length}" data-wz="yto" value="${w.yto}"><button class="btn sm" data-act="wzrange">Select only these</button><button class="btn sm ghost" data-act="wzall" data-v="1">All</button><button class="btn sm ghost" data-act="wzall" data-v="0">None</button></div></div>
       <div class="ylist">${L.videos.map(v => `<label class="yrow ${w.ysel[v.id] ? 'on' : ''}"><input type="checkbox" data-ysel="${v.id}" ${w.ysel[v.id] ? 'checked' : ''}><span class="yn">${v.n}</span><span class="grow">${esc(v.title)}</span>${have.has(v.id) ? '<span class="chip ok">added</span>' : ''}<span class="mute">${tclock(v.secs)}</span></label>`).join('')}</div></div>` : ''}
     <details class="more" ${w.yvideos.length ? 'open' : ''}><summary>Or add individual videos</summary>
-      <textarea class="notes short" data-wz="yvids" placeholder="One YouTube link per line">${esc(w.yvids)}</textarea><button class="btn sm" data-act="wzloadv" ${w.busy ? 'disabled' : ''}>Look them up</button>
-      ${w.yvideos.map((v, n) => `<div class="yrow on"><span class="yn">${ic('video', 13)}</span><span class="grow">${esc(v.title)}</span><span class="mute">${tclock(v.secs)}</span><button class="ib" data-act="wzrmv" data-n="${n}" aria-label="Remove">${ic('x', 13)}</button></div>`).join('')}</details>`;
+      <textarea class="notes short" data-wz="yvids" placeholder="One YouTube link per line. Add 10:00-45:00 to take part of a video, or “till 45:00”. The same link again continues from where the last part ended.">${esc(w.yvids)}</textarea><button class="btn sm" data-act="wzloadv" ${w.busy ? 'disabled' : ''}>Look them up</button>
+      ${w.yvideos.map((v, n) => `<div class="yrow on"><span class="yn">${ic('video', 13)}</span><span class="grow">${esc(v.label || v.title)}</span><span class="mute">${v.v0 || v.v1 ? tclock(v.v0 || 0) + ' → ' + (v.v1 ? tclock(v.v1) : 'end') : tclock(v.secs)}</span><button class="ib" data-act="wzrmv" data-n="${n}" aria-label="Remove">${ic('x', 13)}</button></div>`).join('')}</details>`;
   } else if (w.mode === 'num') body = `<div class="f3"><label class="f">Name${inp('prefix')}</label><label class="f">From${inp('from', 'number', 'min="0"')}</label><label class="f">To${inp('to', 'number', 'min="1"')}</label></div><label class="f">Minutes per unit${inp('unit', 'number', 'min="5" step="5"')}</label>`;
-  else if (w.mode === 'book') body = `<label class="f">Table of contents (optional). One chapter per line. Page numbers at the end are read as start pages, or write “30p” or “pp 3-24”.
+  else if (w.mode === 'book') body = `<div class="f"><span>Book file or link (optional)</span><form class="sitadd" data-form="wzbook"><input data-wz="burl" value="${esc(w.burl)}" placeholder="C:\\Books\\ddia.pdf, file:///… or https://…/book.pdf" autocomplete="off"><button class="btn" ${w.busy ? 'disabled' : ''}>${w.busy ? 'Counting…' : 'Count pages'}</button></form></div>
+      <label class="f">Table of contents (optional). One chapter per line. Page numbers at the end are read as start pages, or write “30p” or “pp 3-24”.
       <textarea class="notes short" data-wz="list" placeholder="1. Reliable, Scalable, and Maintainable Applications 3&#10;2. Data Models and Query Languages 27&#10;3. Storage and Retrieval 69">${esc(w.list)}</textarea></label>
       <div class="f3"><label class="f">Chapters (if no list)${inp('chapters', 'number', 'min="1"')}</label><label class="f">Total pages${inp('pages', 'number', 'min="0"')}</label><label class="f">Minutes per page${inp('mpp', 'number', 'min="0.5" step="0.5"')}</label></div>
       <p class="mute small">Dense technical books often take 2 to 4 minutes a page with notes. A session asks you which page you reached and continues from there.</p>`;
@@ -953,13 +1176,14 @@ function wzCreate() {
   if (!p) { p = mkP((w.name || '').trim() || (w.group || '').trim() || 'New track', { kind: w.mode === 'book' ? 'book' : w.mode === 'yt' ? 'playlist' : w.kind, weight: +w.weight || 2, unit: +w.unit || 45, mpp: +w.mpp || 2.5, end: w.end || '' }); S.projects.push(p); }
   else { if (w.end) p.end = w.end; p.weight = +w.weight || p.weight; if (w.mode === 'book') p.mpp = +w.mpp || p.mpp; }
   let parent = w.topic && item(w.topic);
-  if (!parent && w.group.trim()) { parent = mk(p.id, null, w.group.trim(), { links: w.ylist ? [{ id: uid(), title: 'Playlist', url: 'https://www.youtube.com/playlist?list=' + w.ylist.list }] : [] }); S.items.push(parent); }
-  const made = units.map(u => mk(p.id, parent ? parent.id : null, u.title, { est: u.vid || u.pages ? 0 : u.mins, vid: u.vid || '', secs: u.secs || 0, pages: u.pages || 0, p0: u.start || 1, links: u.links || [] }));
+  const bookLink = w.mode === 'book' && String(w.burl || '').trim() ? normUrl(String(w.burl).trim()) : '';
+  if (!parent && w.group.trim()) { parent = mk(p.id, null, w.group.trim(), { links: w.ylist ? [{ id: uid(), title: 'Playlist', url: 'https://www.youtube.com/playlist?list=' + w.ylist.list }] : bookLink ? [{ id: uid(), title: 'Book', url: bookLink }] : [] }); S.items.push(parent); }
+  const made = units.map(u => mk(p.id, parent ? parent.id : null, u.title, { est: u.vid || u.pages ? 0 : u.mins, vid: u.vid || '', vt: u.vt || '', secs: u.secs || 0, v0: u.v0 || 0, v1: u.v1 || 0, pos: u.v0 || 0, pages: u.pages || 0, p0: u.start || 1, ch: u.ch, links: u.links && u.links.length ? u.links : bookLink ? [{ id: uid(), title: '', url: bookLink }] : [] }));
   if (parent) { const kidsNow = kids(parent.id), last = kidsNow.length ? S.items.indexOf(kidsNow[kidsNow.length - 1]) : S.items.indexOf(parent); S.items.splice(last + 1, 0, ...made); if (parent.status === 'done') parent.status = 'todo'; }
   else S.items.push(...made);
   S.settings.lastPid = p.id;
   const ret = w.ret; ui.wz = null;
-  if (ret === 'sit') { ui.modal = 'sit'; ui.sit = ui.sit || { len: S.settings.sit || 120, res: [], pid: p.id }; ui.sit.pid = p.id; const r = parent || made[0]; if (parent) ui.sit.res.push({ iid: parent.id, lock: null }); else made.forEach(m => ui.sit.res.push({ iid: m.id, lock: null })); if (!r) ui.modal = null; }
+  if (ret === 'sit') { ui.modal = 'sit'; ui.sit = ui.sit || { limit: 0, until: '', res: [], pid: p.id, open: { ['t:' + p.id]: true } }; ui.sit.pid = p.id; const r = parent || made[0]; if (parent) ui.sit.res.push({ iid: parent.id }); else made.forEach(m => ui.sit.res.push({ iid: m.id })); if (!r) ui.modal = null; }
   else { ui.modal = null; ui.v = 'project'; ui.pid = p.id; }
   save(); toast(`${made.length} ${w.mode === 'yt' ? 'videos' : 'units'} added to ${parent ? parent.title : p.name}`);
 }
@@ -971,15 +1195,17 @@ function wakeLater() { const t = today(); let ch = false; S.items.forEach(i => {
 function render() {
   wakeLater();
   const nIn = inboxItems().length, nL = laterItems().length, s = S.session;
+  const act = ui.v === 'project' && proj(ui.pid), line = new Set(); for (let q = act; q; q = q.parent && proj(q.parent)) line.add(q.id);
   const n = (v, icon, l, c) => `<button class="nav ${ui.v === v ? 'on' : ''}" data-act="nav" data-v="${v}">${ic(icon)}<span>${l}</span>${c ? `<span class="n">${c}</span>` : ''}</button>`;
   const cur = s && s.steps[s.cur], ci = cur && item(cur.iid);
   const side = `<div class="brand"><span class="logo"></span>Personal tracker</div>
   <form class="qc" data-form="capture"><input name="title" placeholder="Capture a thought…" autocomplete="off" required><kbd>N</kbd></form>
   ${n('home', 'home', 'Home')}${n('inbox', 'inbox', 'Inbox', nIn)}${n('later', 'later', 'Later', nL)}
   <button class="nav sitbtn" data-act="${s ? 'srun' : 'sit'}">${ic(s ? 'play' : 'chair')}<span>${s ? 'Back to session' : 'Sit down'}</span><kbd>S</kbd></button>
-  <div class="sh">Plan</div>${n('planner', 'map', 'Planner')}${n('calendar', 'cal', 'Calendar')}${n('board', 'board', 'Board')}${n('timeline', 'timeline', 'Timeline')}${n('log', 'log', 'Time log')}
+  ${n('log', 'log', 'Time log')}${n('calendar', 'cal', 'Calendar')}
   <div class="sh">Tracks<button data-act="addp" aria-label="Add track">${ic('plus', 13)}</button></div>
-  ${ordered().map(({ p, d }) => `<button class="nav trk ${ui.v === 'project' && ui.pid === p.id ? 'on' : ''} ${p.paused ? 'paused' : ''}" style="padding-left:${12 + d * 16}px;--c:${p.color}" data-act="nav" data-v="project" data-p="${p.id}"><span class="dot"></span><span>${esc(p.name)}</span><span class="n dim">${projPct(p.id)}%</span></button>`).join('')}
+  ${ordered().filter(({ p, d }) => !hiddenTrack(p) && (d === 0 || line.has(p.parent))).map(({ p, d }) => `<button class="nav trk ${ui.v === 'project' && ui.pid === p.id ? 'on' : ''} ${p.paused ? 'paused' : ''}" style="padding-left:${12 + d * 16}px;--c:${p.color}" data-act="nav" data-v="project" data-p="${p.id}"><span class="dot"></span><span>${esc(p.name)}</span><span class="n dim">${projPct(p.id)}%</span></button>`).join('')}
+  <div class="sh">Long term</div>${n('planner', 'map', 'Planner')}${n('board', 'board', 'Board')}${n('timeline', 'timeline', 'Timeline')}
   <div class="foot">${s && !ui.run ? `<button class="timer" data-act="srun"><span class="pulse"></span><b>${cur ? cur.kind === 'break' ? 'Break' : esc(ci ? ci.title : '') : 'Session'}</b><span class="tm"></span></button>` : ''}
   <span id="status">${esc(window.__status || '')}</span><div class="fbtns"><button data-act="export">Export backup</button><button data-act="import">Import</button></div></div>`;
   const views = { home: homeView, inbox: inboxView, later: laterView, planner: plannerView, timeline, log: logView, calendar: calView, board: boardView, project: projectView };
@@ -1001,13 +1227,13 @@ const autoGrow = el => { el.style.height = 'auto'; el.style.height = el.scrollHe
 function tick() {
   const s = S.session;
   if (!s) { document.title = BASE_TITLE; return; }
-  const st = s.steps[s.cur], el = (Date.now() - s.st) / 1000, len = st ? st.mins * 60 : 0, over = st && el > len;
-  const txt = !st ? 'done' : over ? '+' + tclock(el - len) : tclock(len - el);
+  const now = s.paused || Date.now(), st = s.steps[s.cur], el = (now - s.st) / 1000, free = st && st.kind === 'free', len = st && !free ? st.mins * 60 : 0, over = len && el > len;
+  const txt = !st ? 'done' : free ? tclock(el) : over ? '+' + tclock(el - len) : tclock(len - el);
   $$('.tm').forEach(e => { e.textContent = txt; });
-  $$('.tot').forEach(e => { e.textContent = hrs((Date.now() - s.t0) / 6e4); });
-  const r = $('#ring'); if (r && len) { const C = 2 * Math.PI * 110; r.style.strokeDashoffset = C * (1 - Math.min(1, el / len)); }
-  const it = st && item(st.iid); document.title = txt + ' · ' + (st ? st.kind === 'break' ? 'Break' : it ? it.title : '' : 'Session');
-  if (over && !st.rang) { st.rang = true; chime(); save(); const f = $('#focus'); if (f) f.classList.add('rang'); const x = $('.rsub'); if (x) x.textContent = st.kind === 'break' ? 'break is over' : 'time is up for this step'; }
+  $$('.tot').forEach(e => { e.textContent = hrs((now - s.t0) / 6e4); });
+  const r = $('#ring'); if (r) { const C = 2 * Math.PI * 110; r.style.strokeDashoffset = free ? C * (1 - (el % 3600) / 3600) : len ? C * (1 - Math.min(1, el / len)) : C; }
+  const it = st && item(st.iid); document.title = (s.paused ? '⏸ ' : '') + txt + ' · ' + (st ? st.kind === 'break' ? 'Break' : it ? it.title : free ? 'Studying' : '' : 'Session');
+  if (over && !st.rang && !s.paused) { st.rang = true; chime(); save(); const f = $('#focus'); if (f) f.classList.add('rang'); const x = $('.rsub'); if (x) x.textContent = st.kind === 'break' ? 'break is over' : 'time is up for this step'; }
 }
 setInterval(tick, 1000);
 let actx;
@@ -1029,7 +1255,7 @@ function reorder(dragId, targetId) {
   if (a.parent && b.parent && a.parent !== b.parent) a.parent = b.parent;
 }
 function setProgress(i, kind, v) {
-  if (kind === 'video') { const p = parseClock(v); if (p == null) return false; i.pos = Math.max(0, Math.min(i.secs || p, p)); if (i.secs && i.pos >= i.secs - 15) { i.pos = i.secs; complete(i); } else if (i.status === 'done') i.status = 'doing'; }
+  if (kind === 'video') { const p = parseT(v); if (p == null) return false; i.pos = Math.max(i.v0 || 0, Math.min(vEnd(i) || p, p)); if (i.secs && i.pos >= vEnd(i) - 15) { i.pos = vEnd(i); complete(i); } else if (i.status === 'done') i.status = 'doing'; }
   else if (kind === 'book') { const pg = +v; if (!pg && pg !== 0) return false; i.at = Math.max(0, Math.min(i.pages, pg - i.p0 + 1)); if (i.pages && i.at >= i.pages) complete(i); else if (i.status === 'done') i.status = 'doing'; }
   syncParent(i); return true;
 }
@@ -1044,18 +1270,20 @@ document.addEventListener('click', e => {
   else if (a === 'nav') { ui.v = el.dataset.v; ui.pid = el.dataset.v === 'project' ? el.dataset.p : null; ui.sel = null; }
   else if (a === 'sel') { if (String(window.getSelection && window.getSelection()).length) return; ui.sel = ui.sel === el.dataset.i && el.classList.contains('row') ? null : el.dataset.i; }
   else if (a === 'close') ui.sel = null;
-  else if (a === 'done') { if (!i) return; const was = i.status === 'done'; toggleDone(i); if (was) { if (i.vid && i.pos >= i.secs) i.pos = 0; if (i.pages && i.at >= i.pages) i.at = 0; } syncParent(i); save(); if (!was) toast('Done: ' + i.title); }
+  else if (a === 'done') { if (!i) return; const was = i.status === 'done'; toggleDone(i); if (was) { if (i.vid && i.pos >= vEnd(i)) i.pos = i.v0 || 0; if (i.pages && i.at >= i.pages) i.at = 0; } syncParent(i); save(); if (!was) toast('Done: ' + i.title); }
   else if (a === 'today') { i.plan = t; i.later = false; i.wake = ''; i.after = ''; save(); toast('Pinned to today in the planner'); }
   else if (a === 'later') { i.later = true; i.plan = ''; save(); toast('Parked in Later'); }
   else if (a === 'back') { i.later = false; i.wake = ''; save(); toast(i.pid ? 'Back in ' + tname(i) : 'Back in the Inbox'); }
   else if (a === 'pause') { const p = proj(el.dataset.p); p.paused = !p.paused; save(); }
   /* session builder */
   else if (a === 'sit') { const add = el.dataset.add ? [el.dataset.add] : el.dataset.addplan ? getPlan().days[0].list.map(x => x.iid) : []; openSit(+el.dataset.len || 0, add); ui.sel = null; }
-  else if (a === 'sitlen') ui.sit.len = +el.dataset.len;
-  else if (a === 'sitadd') { if (!ui.sit.res.some(r => r.iid === el.dataset.i)) ui.sit.res.push({ iid: el.dataset.i, lock: null }); }
+  else if (a === 'sitlen') { ui.sit.limit = +el.dataset.len; ui.sit.until = ''; }
+  else if (a === 'sitfold') { const o = ui.sit.open || (ui.sit.open = {}); o[el.dataset.k] = !o[el.dataset.k]; }
+  else if (a === 'situp') { const r = ui.sit.res, k = r.findIndex(x => x.iid === el.dataset.i); if (k > 0) [r[k - 1], r[k]] = [r[k], r[k - 1]]; }
+  else if (a === 'addto') { ui.addTo = ui.addTo === el.dataset.i ? null : el.dataset.i; if (ui.addTo) { ui.refocus = '.addto textarea'; if (ui.fold) ui.fold[el.dataset.i] = false; } }
+  else if (a === 'sitadd') { if (!ui.sit.res.some(r => r.iid === el.dataset.i)) ui.sit.res.push({ iid: el.dataset.i }); }
   else if (a === 'sitrm') ui.sit.res = ui.sit.res.filter(r => r.iid !== el.dataset.i);
-  else if (a === 'sitm') { const b = buildSession(ui.sit.len, ui.sit.res), x = b.R.find(r => r.r.iid === el.dataset.i); if (x) x.r.lock = Math.max(0, Math.round((x.a + +el.dataset.d) / 5) * 5); }
-  else if (a === 'sitgo') startSession(ui.sit.len, ui.sit.res);
+  else if (a === 'sitgo') startSession(sitLen(ui.sit), ui.sit.res);
   else if (a === 'sithint') ui.sit.hint = null;
   else if (a === 'sitlist') { const u = ui.sit.hint.url; ui.sit.hint = null; openWizardYT(ui.sit.pid, u, 'sit'); render(); wzLoad(); return; }
   /* quick session + runner */
@@ -1064,10 +1292,26 @@ document.addEventListener('click', e => {
   else if (a === 'smin') ui.run = false;
   else if (a === 'snext') { closeStep('done'); save(); }
   else if (a === 'sstop') { const st = s.steps[s.cur]; if (st.kind === 'task' || st.kind === 'video' || st.kind === 'book') ui.stop = true; }
-  else if (a === 'sfin') { const st = s.steps[s.cur], it = item(st.iid); if (it && it.status !== 'done') complete(it); if (it) syncParent(it); st.reached = it && (it.vid ? it.secs : it.pages ? it.pages : null); closeStep('done'); retarget(); save(); }
+  else if (a === 'sfin') { const st = s.steps[s.cur], it = item(st.iid); if (it && it.status !== 'done') complete(it); if (it) syncParent(it); st.reached = it && (it.vid ? vEnd(it) : it.pages ? it.pages : null); closeStep('done'); retarget(); save(); }
   else if (a === 'snot') { closeStep('done'); retarget(); save(); }
   else if (a === 'sskip') { closeStep('skip'); save(); }
-  else if (a === 'send') { if (s && s.steps[s.cur] && !confirm('End the session now? Time so far is logged.')) return; endSession(); save(); }
+  else if (a === 'send') { if (s && s.steps[s.cur] && !s.free && !confirm('End the session now? Time so far is logged.')) return; endSession(); save(); }
+  else if (a === 'spause') togglePause();
+  else if (a === 'free') { startFree(el.dataset.i); ui.sel = null; }
+  else if (a === 'setstop') { const inp = $('.stopf input[name=v]'); if (inp) inp.value = el.dataset.v; return; }
+  else if (a === 'hidelater') { S.settings.hideLater = !S.settings.hideLater; save(); }
+  else if (a === 'sitauto') { const r = ui.sit.res.find(x => x.iid === el.dataset.i); if (r) { delete r.a; delete r.b; delete r.mins; } }
+  else if (a === 'sitsave') {
+    const r = ui.sit.res.find(x => x.iid === el.dataset.i), x = r && buildSession(sitLen(ui.sit), ui.sit.res).R.find(q => q.r === r), p0 = x && x.pieces[0]; if (!p0) return;
+    const seg = splitVideo(i, [p0.from, p0.to]).find(q => (q.v0 || 0) === p0.from) || i; r.iid = seg.id; delete r.a; delete r.b; save(); toast('Saved as a task: ' + seg.title);
+  }
+  else if (a === 'chsplit' || a === 'chrange') {
+    const cl = chList(i); let cuts;
+    if (a === 'chsplit') cuts = cl.map(c => c.s);
+    else { const ks = Object.keys((ui.chk || {}).set || {}).filter(k => ui.chk.set[k]).map(Number).sort((p, q) => p - q); if (!ks.length) return; cuts = [cl[ks[0]].s, cl[ks[ks.length - 1]].e]; }
+    const made = splitVideo(i, cuts), seg = a === 'chrange' ? made.find(q => (q.v0 || 0) === cuts[0]) || made[0] : made[0];
+    ui.chk = null; ui.sel = seg.id; save(); toast(a === 'chsplit' ? made.length + ' tasks, one per chapter' : 'Added: ' + seg.title);
+  }
   else if (a === 'sclose') { ui.sum = null; ui.run = false; ui.v = 'home'; }
   /* wizard */
   else if (a === 'mclose') { if (ui.modal === 'wizard' && ui.wz && ui.wz.ret === 'sit') { ui.modal = 'sit'; ui.wz = null; } else { ui.modal = null; ui.wz = null; } }
@@ -1109,6 +1353,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches('.bar')) e.target.click();
   if (e.key === 'Enter' && !e.shiftKey && e.target.matches('textarea[name=title], textarea.dtitle')) { e.preventDefault(); if (e.target.form) e.target.form.requestSubmit(); else e.target.blur(); }
   if (e.key === 'Escape') { if (typing) { e.target.blur(); return; } if (ui.run) { if (ui.sum) ui.sum = null; ui.run = false; } else if (ui.modal) { ui.modal = ui.modal === 'wizard' && ui.wz && ui.wz.ret === 'sit' ? 'sit' : null; } else if (ui.sel) ui.sel = null; else return; render(); }
+  if (e.key === ' ' && ui.run && S.session && !ui.sum && !typing) { e.preventDefault(); togglePause(); render(); return; }
   if (typing || e.ctrlKey || e.metaKey || e.altKey || ui.modal) return;
   if (e.key === 'n' || e.key === 'N') { const q = $('.qc input'); if (q) { e.preventDefault(); q.focus(); } }
   if ((e.key === 's' || e.key === 'S') && !ui.run) { e.preventDefault(); if (S.session) ui.run = true; else openSit(0); render(); const q = $('.sitadd input'); if (q) q.focus(); }
@@ -1116,7 +1361,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.matches('.cap textarea, textarea.dtitle')) autoGrow(el);
-  if (el.dataset.wz && ui.wz && !el.dataset.wzr) { ui.wz[el.dataset.wz] = el.value; if (['yurl', 'yvids', 'yfrom', 'yto'].includes(el.dataset.wz)) return; clearTimeout(ui.wzT); ui.wzT = setTimeout(() => { const p = $('#wzprev'); if (p) p.innerHTML = wzPreview(); }, 150); }
+  if (el.dataset.wz && ui.wz && !el.dataset.wzr) { ui.wz[el.dataset.wz] = el.value; if (['yurl', 'yvids', 'yfrom', 'yto', 'burl'].includes(el.dataset.wz)) return; clearTimeout(ui.wzT); ui.wzT = setTimeout(() => { const p = $('#wzprev'); if (p) p.innerHTML = wzPreview(); }, 150); }
 });
 document.addEventListener('change', e => {
   const el = e.target, t = today();
@@ -1124,11 +1369,23 @@ document.addEventListener('change', e => {
   if (el.dataset.bf) { ui.bf = el.value; return render(); }
   if (el.dataset.ysel) { ui.wz.ysel[el.dataset.ysel] = el.checked; return render(); }
   if (el.dataset.wz) { if (el.dataset.wzr) { const k = el.dataset.wz; ui.wz[k] = el.value; if (k === 'tid') { const keep = { ...ui.wz }; ui.wz = { ...wzDefaults(el.value === 'new' ? null : el.value), mode: keep.mode, list: keep.list, yurl: keep.yurl, ylist: keep.ylist, ysel: keep.ysel, yfrom: keep.yfrom, yto: keep.yto, yvideos: keep.yvideos, group: keep.group, ret: keep.ret }; } if (k === 'kind') { ui.wz.prefix = KINDS[el.value][1]; if (el.value === 'book') ui.wz.mode = 'book'; } return render(); } return; }
-  if (el.dataset.set) { S.settings[el.dataset.set] = el.dataset.set === 'brk' ? el.value : +el.value; save(); return render(); }
+  if (el.dataset.set) { S.settings[el.dataset.set] = ['brk', 'split'].includes(el.dataset.set) ? el.value : +el.value; save(); return render(); }
   if (el.dataset.capd != null) { S.settings.cap[+el.dataset.capd] = Math.max(0, Math.round((+el.value || 0) * 60)); save(); return render(); }
-  if (el.dataset.sitlen != null) { ui.sit.len = Math.max(10, Math.round(+el.value || 60)); return render(); }
+  if (el.dataset.sitlimit != null) { ui.sit.limit = Math.max(0, Math.round(+el.value || 0)); ui.sit.until = ''; return render(); }
+  if (el.dataset.rv || el.dataset.rch || el.dataset.rb || el.dataset.rm != null) { setTarget(el); return render(); }
+  if (el.dataset.freeiid != null) { switchFree(el.value); save(); return render(); }
+  if (el.dataset.chk != null) { const id = el.dataset.i; if (!ui.chk || ui.chk.id !== id) ui.chk = { id, set: {} }; ui.chk.set[el.dataset.chk] = el.checked; return render(); }
+  if (el.dataset.situntil != null) { ui.sit.until = el.value; return render(); }
+  if (el.dataset.sitchk) {
+    const id = el.dataset.sitchk, z = ui.sit;
+    if (el.checked) { if (!z.res.some(r => r.iid === id)) z.res.push({ iid: id }); const it = item(id); if (it && !it.parent) z.res = z.res.filter(r => { const x = item(r.iid); return !(x && x.parent === id); }); }
+    else z.res = z.res.filter(r => r.iid !== id);
+    return render();
+  }
+  if (el.dataset.sitend) { setClip(item(el.dataset.sitend), 'v1', el.value); save(); return render(); }
+  if (el.dataset.vclip) { const i = item(el.dataset.i); if (!setClip(i, el.dataset.vclip, el.value)) toast('Use minutes:seconds like 45:00, or plain minutes'); syncParent(i); save(); return render(); }
   if (el.dataset.sitpid != null) { ui.sit.pid = el.value; S.settings.lastPid = el.value; save(); return; }
-  if (el.dataset.sitpick != null) { if (el.value && !ui.sit.res.some(r => r.iid === el.value)) ui.sit.res.push({ iid: el.value, lock: null }); return render(); }
+  if (el.dataset.sitpick != null) { if (el.value && !ui.sit.res.some(r => r.iid === el.value)) ui.sit.res.push({ iid: el.value }); return render(); }
   if (el.dataset.sitpage) { const i = item(el.dataset.sitpage); setProgress(i, 'book', +el.value); save(); return render(); }
   if (el.dataset.sitpages) { const i = item(el.dataset.sitpages); i.pages = Math.max(0, +el.value || 0); i.p0 = 1; save(); ui.sit.err = ''; return render(); }
   if (el.dataset.sitpos) { const i = item(el.dataset.sitpos); setProgress(i, 'video', el.value); save(); return render(); }
@@ -1159,6 +1416,21 @@ document.addEventListener('submit', e => {
   let refocus = '.cap textarea';
   if (f === 'sitadd') { e.target.q.value = ''; sitAdd(d.q); return; }
   if (f === 'wzload') { wzLoad(); return; }
+  if (f === 'wzbook') { wzBook(); return; }
+  if (f === 'vpart') {
+    const i = item(e.target.dataset.i), a = String(d.a || '').trim() ? parseT(d.a) : vAt(i), b = String(d.b || '').trim() ? parseT(d.b) : vEnd(i);
+    if (a == null || b == null || b <= a) return toast('Give a start and an end, like 12:00 and 45:00');
+    const seg = splitVideo(i, [a, b]).find(x => (x.v0 || 0) === a) || i; ui.sel = seg.id; save(); render(); toast('Added: ' + seg.title); return;
+  }
+  if (f === 'until') { if (S.session) { ui.run = true; return render(); } openSit(minsUntil(d.t)); if (ui.sit) ui.sit.until = d.t; return render(); }
+  if (f === 'nextpart') {
+    const i = item(e.target.dataset.i), a = vEnd(i), b = parseT(d.to || '') || 0;
+    if (b && b <= a) return toast('The next part has to end after ' + tclock(a));
+    const n = mk(i.pid, i.parent, '', { vid: i.vid, vt: i.vt, secs: i.secs, v0: a, v1: b >= i.secs ? 0 : b, pos: a, links: (i.links || []).map(l => ({ ...l, id: uid() })) });
+    n.title = i.title.replace(CLIP_RE, '') + clipSuffix(n);
+    S.items.splice(S.items.indexOf(i) + 1, 0, n); ui.sel = n.id; save(); render(); toast('Next part added'); return;
+  }
+  if (f === 'sub') { const par = item(e.target.dataset.i), ls = lines.length ? lines : [String(d.title || '').trim()].filter(Boolean); if (!ls.length) return; ui.refocus = e.target.closest('#det') ? '#det .cap input' : '.addto textarea'; addUnits(par.pid, par.id, ls); return; }
   if (f === 'stopat') {
     const s = S.session, st = s.steps[s.cur], i = item(st.iid);
     if (!setProgress(i, st.kind, d.v)) return toast(st.kind === 'video' ? 'Use minutes:seconds, like 41:10' : 'Enter a page number');
@@ -1166,6 +1438,7 @@ document.addEventListener('submit', e => {
   }
   if (f === 'add' || f === 'capture' || f === 'park') {
     const to = e.target.dataset.to || 'inbox', pid = to === 'track' ? e.target.dataset.pid : null;
+    if (to === 'track') { ui.refocus = '.cap textarea'; addUnits(pid, null, lines); return; }
     lines.forEach(line => { const { title, links } = parseCapture(line); if (!title) return; S.items.push(mk(pid, null, title, { links, later: to === 'later' })); });
     if (f === 'capture') { toast(lines.length > 1 ? `${lines.length} things captured to Inbox` : 'Captured to Inbox'); refocus = '.qc input'; }
     if (f === 'park') { toast('Parked in your Inbox. Back to it.'); refocus = '.park input'; }
@@ -1204,6 +1477,8 @@ document.addEventListener('drop', e => {
   save(); render();
 });
 document.addEventListener('dragend', () => { drag = null; clr(); });
+
+document.addEventListener('toggle', e => { const d = e.target; if (!d.matches) return; if (d.matches('.tlbox')) ui.tlOpen = d.open; else if (d.matches('#det details.more')) ui.moreOpen = d.open; else if (d.matches('.tsetd')) ui.tsetOpen = d.open; }, true);
 
 /* boot */
 render();

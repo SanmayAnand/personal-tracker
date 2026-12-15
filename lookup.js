@@ -41,7 +41,27 @@ async function video(id) {
   if (!title) { const m = html.match(/<meta name="title" content="([^"]*)"/); title = m && m[1].replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"'); }
   if (!secs) { const m = html.match(/"lengthSeconds":"(\d+)"/); secs = m ? +m[1] : 0; }
   if (!title) throw new Error('Could not read that video. Is it private?');
-  return { id, title, secs, channel: channel || '' };
+  return { id, title, secs, channel: channel || '', chapters: chapters(html, d && d.shortDescription, secs) };
+}
+
+// Chapters from the player bar, or failing that from timestamps in the description ("4:40 Bitwise operators").
+function chapters(html, desc, secs) {
+  const out = [], seen = new Set();
+  for (const m of html.matchAll(/"chapterRenderer":\{"title":\{"simpleText":"((?:[^"\\]|\\.)*)"\},"timeRangeStartMillis":(\d+)/g)) {
+    const t = Math.round(+m[2] / 1000); if (seen.has(t)) continue; seen.add(t);
+    let title; try { title = JSON.parse('"' + m[1] + '"'); } catch (e) { title = m[1]; }
+    out.push({ t, title });
+  }
+  if (out.length >= 2) return out.sort((a, b) => a.t - b.t);
+  const TS = '((?:\\d{1,2}:)?\\d{1,2}:\\d{2})', d = [];
+  for (const line of String(desc || '').split('\n')) {
+    const m = line.match(new RegExp('^\\W*' + TS + '\\W*\\s+(.+)$')), n = !m && line.match(new RegExp('^(.+?)[\\s\\-–—:|(\\[]+' + TS + '\\W*$'));
+    const ts = m ? m[1] : n ? n[2] : null, title = (m ? m[2] : n ? n[1] : '').replace(/^[\s\-–—:|.)\]]+|[\s\-–—:|.(\[]+$/g, '').trim();
+    if (!ts || !title) continue;
+    const t = clock(ts); if ((secs && t >= secs) || (d.length && t <= d[d.length - 1].t)) continue;
+    d.push({ t, title });
+  }
+  return d.length >= 2 && d[0].t < 60 ? d : [];
 }
 
 // Collect videos from a playlist page or a continuation response. Handles both page layouts YouTube uses.
