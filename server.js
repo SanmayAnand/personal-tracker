@@ -1,5 +1,6 @@
 // Tiny local server: serves the app and saves your data to data.json in this folder.
 const http = require('http'), fs = require('fs'), path = require('path'), { exec, execFile } = require('child_process'), { fileURLToPath } = require('url');
+const lookup = require('./lookup');
 const PORT = +process.env.PORT || 5174, DIR = __dirname, DATA = path.join(DIR, 'data.json'), PREV = path.join(DIR, 'data.prev.json');
 const URL_ = 'http://localhost:' + PORT, ORIGINS = [URL_, 'http://127.0.0.1:' + PORT];
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
@@ -29,6 +30,17 @@ const server = http.createServer((req, res) => {
       return;
     }
   }
+  // Video lengths, playlist contents and PDF page counts for the planner.
+  if ((url === '/api/yt' || url === '/api/pdf') && req.method === 'POST') {
+    if (!req.headers.origin || !ORIGINS.includes(req.headers.origin)) { res.writeHead(403); return res.end(); }
+    readBody(req, 1e4, async b => {
+      try {
+        const d = JSON.parse(b), out = url === '/api/yt' ? await lookup.youtube(String(d.url || ''), d.want) : lookup.pdfPages(String(d.url || ''));
+        res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(out));
+      } catch (e) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message || 'Lookup failed' })); }
+    });
+    return;
+  }
   // Browsers will not open file:/// links from a web page, so the app asks the server to open them.
   if (url === '/api/open' && req.method === 'POST') {
     if (!req.headers.origin || !ORIGINS.includes(req.headers.origin)) { res.writeHead(403); return res.end(); }
@@ -49,4 +61,4 @@ const server = http.createServer((req, res) => {
   fs.readFile(path.join(DIR, f), (e, t) => { if (e) { res.writeHead(500); return res.end(); } res.writeHead(200, { 'Content-Type': types[path.extname(f)], 'Cache-Control': 'no-cache' }); res.end(t); });
 });
 server.on('error', e => { if (e.code === 'EADDRINUSE') { console.log('Already running. Opening ' + URL_); openBrowser(); process.exit(0); } else throw e; });
-server.listen(PORT, '127.0.0.1', () => { console.log('Placement map running at ' + URL_ + '\nData file: ' + DATA + '\nKeep this window open while you use it. Close it to stop.'); openBrowser(); });
+server.listen(PORT, '127.0.0.1', () => { console.log('Personal tracker running at ' + URL_ + '\nData file: ' + DATA + '\nKeep this window open while you use it. Close it to stop.'); openBrowser(); });
